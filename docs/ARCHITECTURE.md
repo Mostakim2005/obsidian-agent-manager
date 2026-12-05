@@ -1,5 +1,5 @@
 # System Architecture (`ARCHITECTURE.md`)
-> **1-Line Summary:** Architectural overview of Obsidian Agent Manager, illustrating how external agent harnesses, local embeddings, DeepTutor, and Obsidian's workspace state communicate safely.
+Architectural overview of Obsidian Agent Manager, illustrating how external agent harnesses, local embeddings, DeepTutor, and Obsidian's workspace state communicate safely.
 
 ## 1. High-Level Visual System Map
 * **Plain-English Overview:** External AI harnesses (such as Google Antigravity, Claude Code, or Cursor) connect to Obsidian through an in-process loopback HTTP server and Streamable HTTP MCP endpoint. When the user interacts with notes or right-clicks attachments, the plugin captures live editor state and resolves disk paths, while DeepTutor and local RAG sidecars share a single CPU-throttled Ollama embedding service running `embeddinggemma-2:270m`.
@@ -48,8 +48,8 @@ flowchart TB
 
 ## 3. Core Subsystems & Mechanics
 
-### [SUBSYSTEM: Undo-Safe-Editor-Transactions] | Aliases: editor engine, codemirror, transactions, replace selection
-> **1-Line Summary:** Applies note updates via active CodeMirror transactions when editing the active note, ensuring the user's `Ctrl+Z` history remains intact.
+### Undo Safe Editor Transactions
+Applies note updates via active CodeMirror transactions when editing the active note, ensuring the user's `Ctrl+Z` history remains intact.
 * **How It Works (Plain English):** When an agent requests an edit (`/edit` or `obsidian_edit_note`), the plugin checks if the target file is currently focused in an open Markdown view. If active, it uses `editor.replaceRange()` or `editor.replaceSelection()`, registering the edit into Obsidian's undo stack. For background notes, it uses `app.vault.process()` for atomic file modification.
 * **Data Flow Diagram:**
 
@@ -78,23 +78,23 @@ flowchart LR
 
 ---
 
-### [SUBSYSTEM: Multi-Vault-Discovery] | Aliases: discovery file, vaults.json, multi-vault
-> **1-Line Summary:** Maintains an active directory registry in `~/.obsidian-agent-manager/vaults.json` so CLI tools can find running vault ports and auth tokens automatically.
+### Multi Vault Discovery
+Maintains an active directory registry in `~/.obsidian-agent-manager/vaults.json` so CLI tools can find running vault ports and auth tokens automatically.
 * **How It Works (Plain English):** On startup, `BridgeServer` atomically writes its port, URLs, vault name, and absolute vault path (omitting the secret Bearer token for security) to `~/.obsidian-agent-manager/vaults.json`. On shutdown, it cleanly unregisters its entry.
 * **Code Anchors (Grep Targets):**
   * `plugin/src/server.ts` -> `updateDiscovery`, `discoveryFile`
 
 ---
 
-### [SUBSYSTEM: DeepTutor-EPUB-Sync] | Aliases: epub converter, deeptutor sync, staging folder
-> **1-Line Summary:** Ingests research PDFs, Markdown notes, and converted EPUBs into DeepTutor hybrid knowledge bases using the shared local embedding service.
+### DeepTutor EPUB Sync
+Ingests research PDFs, Markdown notes, and converted EPUBs into DeepTutor hybrid knowledge bases using the shared local embedding service.
 * **How It Works (Plain English):** `scripts/deeptutor_sync.py` reads attachments from the bridge server, converts any `.epub` files into Markdown chapters in `.obsidian-agent-manager-staging/`, and executes `deeptutor kb add` using `embeddinggemma-2:270m`.
 * **Code Anchors (Grep Targets):**
   * `scripts/deeptutor_sync.py` -> `convert_epub_to_markdown`, `ingest_into_deeptutor`
   * `scripts/deeptutor_setup.json` -> `embedding`
 
-### [SUBSYSTEM: UI-UX-Parity-And-Accessibility] | Aliases: status bar, ribbon icon, inspector modal, confirm modal
-> **1-Line Summary:** Integrates native Obsidian workspace UI touchpoints (ribbon bot launcher, live localhost bridge Status Bar item, InspectorModal, ConfirmModal) and WCAG AA accessibility styles.
+### UI UX Parity And Accessibility
+Integrates native Obsidian workspace UI touchpoints (ribbon bot launcher, live localhost bridge Status Bar item, InspectorModal, ConfirmModal) and WCAG AA accessibility styles.
 * **Architecture / Subsystem Role:** Standardizes the plugin surface across desktop and mobile Obsidian clients with keyboard accessibility, reduced-motion safety, and high-visibility status telemetry.
 * **Component Diagram:**
 ```mermaid

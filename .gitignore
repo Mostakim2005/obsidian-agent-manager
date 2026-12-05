@@ -8,3 +8,5 @@ __pycache__/
 .deploy-target
 .obsidian-bridge-staging/
 .obsidian-agent-manager-staging/
+.ci-logs/
+.ci-report/
