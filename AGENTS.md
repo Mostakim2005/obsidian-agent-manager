@@ -2,8 +2,10 @@
 > **Scope:** Repo-specific facts only (inherits universal workflow from global `AGENTS.md` — never duplicate it here).
 
 ## 1. Run & Recover (Quickstart for Humans & Low-Quota Models)
+* **Health & Diagnostics:** `.\doctor.bat` (or `.\doctor.bat --json`, `.\doctor.bat --smoke`)
+* **Full Runbook & CLI Guide:** `docs/RUNBOOK.md`
 * **Plugin Bridge Endpoint:** Loopback REST + MCP bridge inside Obsidian Desktop on `127.0.0.1:27125`
-* **Ensure Obsidian Bridge Ready:** `python "%USERPROFILE%\.agent-templates\skills\markdown-organizer\scripts\md_audit.py" ensure-obsidian --vault-name Nihon --json`
+* **Ensure Obsidian Bridge Ready:** `python "%USERPROFILE%\.agent-templates\skills\ecosystem\scripts\ecosystem_common.py" ensure-obsidian --vault-name Nihon --json`
 * **Run Unit Tests (When `node_modules` Present):** `cd plugin && npm run test`
 * **Type Check & Build Bundle:** `cd plugin && npm run build`
 * **If Broken:** Run `python scripts/validate-repo.py` (and `cd plugin && npm run test` when installed); check Section 5 traps and `docs/DECISIONS_AND_TRAPS.md` before changing code.
@@ -28,8 +30,8 @@
 ## 4. Repository Layout
 * `plugin/src/` — Modular TypeScript source (`main.ts`, `server.ts`, `mcp.ts`, `context.ts`, `editor.ts`, `graph.ts`, `menus.ts`, `settings.ts`, `types.ts`)
 * `plugin/manifest.json` — Obsidian plugin metadata (`obsidian-agent-manager`)
-* `scripts/` — `deeptutor_setup.json`, `deeptutor_sync.py`, `setup_embedding_gemma.ps1`, plus `validate-repo.py` and `report-ci-failure.py`
-* `docs/` — `PRODUCT.md` (Intent), `DECISIONS_AND_TRAPS.md` (Choices & Traps), `ARCHITECTURE.md` (Execution & Visual Flows), and `modules/implementation-plan.md` (Pending Roadmap)
+* `scripts/` — `doctor.py`, `deeptutor_setup.json`, `deeptutor_sync.py`, `setup_embedding_gemma.ps1`, plus `validate-repo.py` and `report-ci-failure.py`
+* `docs/` — `PRODUCT.md` (Intent), `DECISIONS_AND_TRAPS.md` (Choices & Traps), `ARCHITECTURE.md` (Execution & Visual Flows), `RUNBOOK.md` (Ops/CLI), and `modules/implementation-plan.md` (Pending Roadmap)
 
 ## 5. Critical Trap Warnings (1-Line Pointers)
 *(Full rationale and `file :: symbol` anchors live in `docs/DECISIONS_AND_TRAPS.md`.)*
