@@ -151,10 +151,10 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_embedding_gemma.ps1
 ## Documentation
 
 Full architectural documentation and engineering standards are available in the `docs/` suite:
-- [`docs/PRODUCT.md`](docs/PRODUCT.md) — User intent, active feature map, and merge wishlist.
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — System map, subsystem mechanics, and tech stack rationale.
+- [`docs/PRODUCT.md`](docs/PRODUCT.md) — User intent, active feature map, and wishlist.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — System map, subsystem mechanics, visual flows, and tech stack rationale.
 - [`docs/DECISIONS_AND_TRAPS.md`](docs/DECISIONS_AND_TRAPS.md) — Architectural pivots and protected engineering traps.
-- [`docs/VISUAL_LOG.md`](docs/VISUAL_LOG.md) — Color-coded Obsidian-compatible Mermaid flowcharts.
+- [`docs/modules/implementation-plan.md`](docs/modules/implementation-plan.md) — Phased implementation plan for pending upgrades.
 
 ---
 

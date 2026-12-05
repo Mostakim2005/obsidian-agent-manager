@@ -1,12 +1,11 @@
 # System Architecture (`ARCHITECTURE.md`)
-Architectural overview of Obsidian Agent Manager, illustrating how external agent harnesses, local embeddings, DeepTutor, and Obsidian's workspace state communicate safely.
+Architectural overview of Obsidian Agent Manager, illustrating how external agent harnesses, local embeddings, RAG Manager, DeepTutor, and Obsidian's workspace state communicate safely. *(See [implementation-plan.md](modules/implementation-plan.md) for upcoming enhancements.)*
 
-## 1. High-Level Visual System Map
-* **Plain-English Overview:** External AI harnesses (such as Google Antigravity, Claude Code, or Cursor) connect to Obsidian through an in-process loopback HTTP server and Streamable HTTP MCP endpoint. When the user interacts with notes or right-clicks attachments, the plugin captures live editor state and resolves disk paths, while DeepTutor and local RAG sidecars share a single CPU-throttled Ollama embedding service running `embeddinggemma-2:270m`.
+## 1. High-Level System Overview
+* **Plain-English Overview:** External AI harnesses (Google Antigravity, Claude Code, Cursor, Gemini CLI) connect to Obsidian through an in-process loopback HTTP REST + Streamable HTTP MCP server (`127.0.0.1:27125`). When the user interacts with notes or right-clicks attachments, the plugin captures live editor state and resolves disk paths, while `RAG Manager` (`:27130`), `DeepTutor` (`:8001`), and `Ollama` (`:11434`) share local hybrid retrieval and embeddings.
 
 ```mermaid
 flowchart TB
-    %% Color Definitions (Obsidian & GitHub compatible)
     classDef startNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
     classDef processNode fill:#0f766e,stroke:#115e59,color:#ffffff
     classDef outputNode fill:#15803d,stroke:#14532d,color:#ffffff
@@ -20,9 +19,9 @@ flowchart TB
     User([User in Obsidian UI]):::startNode -->|Right-click: Send to Agent Manager| Menus[Pinned Inbox Ring Buffer]:::processNode
     Menus -->|reads inbox queue| Server
 
-    Sidecar[DeepTutor Sync Sidecar: scripts/deeptutor_sync.py]:::processNode -->|fetches context & attachments| Server
-    Sidecar -->|converts .epub to .md & ingests| DT[DeepTutor Knowledge Base]:::serviceNode
-    DT -->|computes embeddings| Ollama[Ollama on 127.0.0.1:11434: embeddinggemma-2:270m]:::serviceNode
+    Sidecar[Sync Sidecar: scripts/deeptutor_sync.py]:::processNode -->|fetches context & attachments| Server
+    Sidecar -->|converts .epub to .md & ingests| DT[DeepTutor / RAG Manager]:::serviceNode
+    DT -->|computes embeddings| Ollama[Ollama on 127.0.0.1:11434]:::serviceNode
 
     Server -.->|Origin header check: blocks CSRF| SecurityGuard[403 Forbidden Guard]:::trapNode
 
@@ -30,7 +29,7 @@ flowchart TB
         L1([Blue = Starting User Action / External AI Agent]):::startNode
         L2[Teal = Core Processing / Obsidian Plugin]:::processNode
         L3[(Green = Local Vault Files / Stored Notes)]:::outputNode
-        L4[Purple = Shared Local Service: Ollama & DeepTutor]:::serviceNode
+        L4[Purple = Shared Local Service: Ollama, RAG Manager & DeepTutor]:::serviceNode
         L5[Red = Security Guard: Rejection & Fallback]:::trapNode
     end
 ```
@@ -41,21 +40,59 @@ flowchart TB
 | :--- | :--- | :--- |
 | **Plugin Host** | Obsidian Plugin API (`obsidian`) | Direct access to active leaf views, CodeMirror editor instances, and metadata cache. |
 | **Bundler** | `esbuild` | Sub-second builds producing a clean, single-file CommonJS `main.js` (<100 KB) with zero bundled binaries. |
-| **Protocol** | Model Context Protocol (MCP) Streamable HTTP + REST | Allows Antigravity, Claude Code, and Cursor to call tools natively over standard JSON-RPC 2.0 without separate bridge processes. |
-| **Embeddings** | Ollama (`embeddinggemma-2:270m`) | Highly compact 768-dimensional model running on CPU (`OLLAMA_NUM_THREAD=4`) sharing memory between DeepTutor and vault RAG. |
-| **RAG Engine** | DeepTutor v1.7.0 (`HKUDS/DeepTutor`) | Hybrid vector + BM25 keyword retrieval over research notes, PDFs, and converted EPUB chapters. |
+| **Protocol** | Model Context Protocol (MCP) Streamable HTTP + Local REST | Allows Antigravity, Claude Code, Cursor, and `cli-anything-obsidian` to call tools natively over JSON-RPC 2.0 and REST without extra Node processes. |
+| **Embeddings** | Ollama (`embeddinggemma-2:440m` / `270m`) | Compact 768-dimensional model running on CPU (`OLLAMA_NUM_THREAD`) sharing memory across Pentagram apps. |
 | **EPUB Pipeline** | `ebooklib` + `beautifulsoup4` | Parses `.epub` archives into structured chaptered Markdown with clean headings before ingestion. |
 
-## 3. Core Subsystems & Mechanics
+## 3. Core Subsystems & Feature Flows
+
+### Agent Context And Inspection Flow
+Captures live workspace context, cursor position, active heading, open tabs, and resolved attachment paths for external agents.
+* **Plain-English Walkthrough:** When an agent queries `/context` or calls `obsidian_get_context`, the plugin validates Bearer auth and rejects browser `Origin` headers (`403`), inspects the active editor leaf, gathers open tabs, and resolves linked attachments (images, PDFs, EPUBs) to absolute disk paths.
+
+```mermaid
+flowchart TD
+    classDef startNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
+    classDef processNode fill:#0f766e,stroke:#115e59,color:#ffffff
+    classDef outputNode fill:#15803d,stroke:#14532d,color:#ffffff
+    classDef trapNode fill:#b91c1c,stroke:#7f1d1d,color:#ffffff
+
+    Start([AI Harness sends GET /context or obsidian_get_context]):::startNode --> AuthCheck{Bearer Token Valid?}:::processNode
+    AuthCheck -->|No| Rejection[Return 401 Unauthorized]:::trapNode
+    AuthCheck -->|Yes| OriginCheck{Has Origin Header?}:::processNode
+    OriginCheck -->|Yes| Forbidden[Return 403 Forbidden - CSRF Guard]:::trapNode
+    OriginCheck -->|No| Snapshot[Gather Workspace Snapshot]:::processNode
+
+    Snapshot --> Leaves[Iterate Workspace Leaves for Open Tabs]:::processNode
+    Snapshot --> Editor[Inspect Active MarkdownView: Cursor, Heading, Selection]:::processNode
+    Snapshot --> Attachments[Resolve Linked Attachments to Absolute Disk Paths]:::processNode
+
+    Leaves --> Assemble[Assemble Snapshot JSON Payload]:::processNode
+    Editor --> Assemble
+    Attachments --> Assemble
+
+    Assemble --> Done([Return Complete Live Context to Agent]):::outputNode
+
+    subgraph Legend["Legend (Color Guide)"]
+        L1([Blue = Starting Request / Entry Point]):::startNode
+        L2[Teal = Processing & Extraction Step]:::processNode
+        L3([Green = Successful Final Output]):::outputNode
+        L4[Red = Security Guard & Rejection]:::trapNode
+    end
+```
+
+* **Code Anchors:**
+  * `plugin/src/server.ts :: BridgeServer.handleRequest`
+  * `plugin/src/context.ts :: getWorkspaceSnapshot`
+  * `plugin/src/context.ts :: getActiveHeading`
+  * `plugin/src/graph.ts :: getActiveAttachments`
 
 ### Undo Safe Editor Transactions
 Applies note updates via active CodeMirror transactions when editing the active note, ensuring the user's `Ctrl+Z` history remains intact.
-* **How It Works (Plain English):** When an agent requests an edit (`/edit` or `obsidian_edit_note`), the plugin checks if the target file is currently focused in an open Markdown view. If active, it uses `editor.replaceRange()` or `editor.replaceSelection()`, registering the edit into Obsidian's undo stack. For background notes, it uses `app.vault.process()` for atomic file modification.
-* **Data Flow Diagram:**
+* **Plain-English Walkthrough:** When an agent requests `/edit` or `obsidian_edit_note`, the plugin checks if the target file is focused in an open Markdown view. If active, it uses `editor.replaceRange()` or `editor.replaceSelection()`, preserving Obsidian's undo stack. For background notes, it uses `app.vault.process()`.
 
 ```mermaid
 flowchart LR
-    %% Color Definitions (Obsidian & GitHub compatible)
     classDef startNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
     classDef processNode fill:#0f766e,stroke:#115e59,color:#ffffff
     classDef outputNode fill:#15803d,stroke:#14532d,color:#ffffff
@@ -73,37 +110,106 @@ flowchart LR
     end
 ```
 
-* **Code Anchors (Grep Targets):**
-  * `plugin/src/editor.ts` -> `applyEdit`
+* **Code Anchors:**
+  * `plugin/src/editor.ts :: applyEdit`
 
----
+### Safe Note Creation And Path Validation Flow
+Validates incoming note paths against directory traversal and Host-header spoofing before creating or updating vault files.
+* **Plain-English Walkthrough:** When an agent invokes `/note/create` or `obsidian_create_note`, the target path passes through `normalizeSafeVaultPath()`. Paths containing `..` or invalid syntax are rejected; valid paths verify/create parent directories and write via `app.vault.create` or `modify`.
 
-### Multi Vault Discovery
-Maintains an active directory registry in `~/.obsidian-agent-manager/vaults.json` so CLI tools can find running vault ports and auth tokens automatically.
-* **How It Works (Plain English):** On startup, `BridgeServer` atomically writes its port, URLs, vault name, and absolute vault path (omitting the secret Bearer token for security) to `~/.obsidian-agent-manager/vaults.json`. On shutdown, it cleanly unregisters its entry.
-* **Code Anchors (Grep Targets):**
-  * `plugin/src/server.ts` -> `updateDiscovery`, `discoveryFile`
-
----
-
-### DeepTutor EPUB Sync
-Ingests research PDFs, Markdown notes, and converted EPUBs into DeepTutor hybrid knowledge bases using the shared local embedding service.
-* **How It Works (Plain English):** `scripts/deeptutor_sync.py` reads attachments from the bridge server, converts any `.epub` files into Markdown chapters in `.obsidian-agent-manager-staging/`, and executes `deeptutor kb add` using `embeddinggemma-2:270m`.
-* **Code Anchors (Grep Targets):**
-  * `scripts/deeptutor_sync.py` -> `convert_epub_to_markdown`, `ingest_into_deeptutor`
-  * `scripts/deeptutor_setup.json` -> `embedding`
-
-### UI UX Parity And Accessibility
-Integrates native Obsidian workspace UI touchpoints (ribbon bot launcher, live localhost bridge Status Bar item, InspectorModal, ConfirmModal) and WCAG AA accessibility styles.
-* **Architecture / Subsystem Role:** Standardizes the plugin surface across desktop and mobile Obsidian clients with keyboard accessibility, reduced-motion safety, and high-visibility status telemetry.
-* **Component Diagram:**
 ```mermaid
-graph LR
-    subgraph UI_Parity["UI/UX Universal Baseline"]
-        Ribbon["Ribbon Bot Icon"] --> Inspector["BridgeInspectorModal"]
-        StatusBar["Status Bar Item"] --> Inspector
-        Teardown["Bridge Teardown"] --> Confirm["ConfirmModal Guardrail"]
-        CSS["Universal CSS"] --> A11y["Focus-Visible & Reduced Motion"]
+flowchart TD
+    classDef startNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
+    classDef processNode fill:#0f766e,stroke:#115e59,color:#ffffff
+    classDef outputNode fill:#15803d,stroke:#14532d,color:#ffffff
+    classDef trapNode fill:#b91c1c,stroke:#7f1d1d,color:#ffffff
+
+    Start([Agent calls /note/create or obsidian_create_note]):::startNode --> HostCheck{Host Header Allowed?}:::processNode
+    HostCheck -->|No| BlockHost[Return 403 Invalid Host - Rebinding Guard]:::trapNode
+    HostCheck -->|Yes| PathCheck{normalizeSafeVaultPath valid?}:::processNode
+
+    PathCheck -->|Contains '..' or invalid syntax| BlockPath[Throw Error: Invalid Vault Path]:::trapNode
+    PathCheck -->|Valid| ExistsCheck{File already exists?}:::processNode
+
+    ExistsCheck -->|Yes & overwrite=false| Conflict[Error: Note already exists]:::trapNode
+    ExistsCheck -->|Yes & overwrite=true| Modify[Overwrite existing file via modify]:::processNode
+    ExistsCheck -->|No| FolderCheck{Parent folder exists?}:::processNode
+
+    FolderCheck -->|No| CreateFolder[Create parent folder structure]:::processNode
+    FolderCheck -->|Yes| CreateFile[Create note via app.vault.create]:::processNode
+    CreateFolder --> CreateFile
+
+    Modify --> Success([Return JSON: ok: true, vaultPath]):::outputNode
+    CreateFile --> Success
+
+    subgraph Legend["Legend (Color Guide)"]
+        L1([Blue = Request Entry]):::startNode
+        L2[Teal = Validation & File System Logic]:::processNode
+        L3([Green = Note Created / Updated Successfully]):::outputNode
+        L4[Red = Security Rejection / Error Path]:::trapNode
     end
 ```
-* **Code Anchors (Grep Targets):** `plugin/src/main.ts`, `plugin/styles.css`
+
+* **Code Anchors:**
+  * `plugin/src/security.ts :: normalizeSafeVaultPath`
+  * `plugin/src/security.ts :: isAllowedHost`
+  * `plugin/src/editor.ts :: createNote`
+
+### Multi Vault Discovery
+Maintains an active directory registry in `~/.obsidian-agent-manager/vaults.json` so CLI tools can find running vault ports and paths automatically without exposing secret tokens.
+* **Code Anchors:**
+  * `plugin/src/server.ts :: BridgeServer.updateDiscovery`
+  * `plugin/src/server.ts :: BridgeServer.discoveryFile`
+
+### EPUB And Inbox Sync Sidecar
+Reads pinned inbox items from `/inbox`, converts `.epub` books into chaptered Markdown chapters in `.obsidian-agent-manager-staging/`, and ingests them via `deeptutor kb add`. *(Planned upgrade: route ingestion via `RAG Manager :27130` — see [implementation-plan.md](modules/implementation-plan.md).)*
+
+```mermaid
+flowchart TD
+    classDef startNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
+    classDef processNode fill:#0f766e,stroke:#115e59,color:#ffffff
+    classDef outputNode fill:#15803d,stroke:#14532d,color:#ffffff
+
+    UserPin([User Right-Clicks Note / PDF / EPUB -> Pin to Agent Manager]):::startNode --> InboxQueue[Stored in Memory: PinnedInbox Ring Buffer]:::processNode
+    SyncCLI([Run: python scripts/deeptutor_sync.py --kb research]):::startNode --> Fetch[Fetch Items from GET /inbox]:::processNode
+    InboxQueue --> Fetch
+
+    Fetch --> TypeCheck{Is file an .epub?}:::processNode
+    TypeCheck -->|Yes| Convert[Convert EPUB Chapters to Markdown in .staging/]:::processNode
+    TypeCheck -->|No| Direct[Pass Raw Markdown or PDF Path]:::processNode
+
+    Convert --> Ingest[Execute: deeptutor kb add research --doc ...]:::processNode
+    Direct --> Ingest
+
+    Ingest --> Ollama[Compute Embeddings via Ollama on 127.0.0.1:11434]:::processNode
+    Ollama --> KnowledgeBase([DeepTutor Hybrid Knowledge Base Ready for Query]):::outputNode
+
+    subgraph Legend["Legend (Color Guide)"]
+        L1([Blue = User Action & CLI Trigger]):::startNode
+        L2[Teal = Processing & Conversion Step]:::processNode
+        L3([Green = Indexed Knowledge Base Ready]):::outputNode
+    end
+```
+
+* **Code Anchors:**
+  * `plugin/src/menus.ts :: attachFileMenu`
+  * `plugin/src/menus.ts :: PinnedInbox`
+  * `scripts/deeptutor_sync.py :: convert_epub_to_markdown`
+  * `scripts/deeptutor_sync.py :: ingest_into_deeptutor`
+
+### UI UX Parity And Accessibility
+Integrates native Obsidian workspace UI touchpoints (ribbon bot launcher, live localhost bridge Status Bar item, `BridgeInspectorModal`, `ConfirmModal`) and WCAG AA accessibility styles (`plugin/styles.css`).
+* **Code Anchors:**
+  * `plugin/src/main.ts :: AgentManagerPlugin`
+  * `plugin/src/ui/inspector-modal.ts :: BridgeInspectorModal`
+  * `plugin/src/ui/confirm-modal.ts :: ConfirmModal`
+
+## 4. Recipes: How to Add New Things Safely
+* **To add a new MCP tool or REST endpoint:**
+  1. Implement the pure vault operation in `plugin/src/editor.ts`, `plugin/src/graph.ts`, or `plugin/src/rest-compat.ts` using `normalizeSafeVaultPath`.
+  2. Register the tool schema and handler in `plugin/src/mcp.ts :: MCP_TOOLS` and `plugin/src/server.ts :: BridgeServer.handleRequest`.
+  3. Add unit coverage in `plugin/src/__tests__/` and update `docs/PRODUCT.md`.
+
+## 5. Productizable Interop Standard & Ecosystem Contracts
+* **Open Standards:** Exposes Streamable HTTP MCP (`POST /mcp`) and Local REST API-compatible HTTP endpoints on `127.0.0.1:27125` with standard `Authorization: Bearer` headers and zero hardcoded personal paths.
+* **Cross-Repo Contract Links:** `@contract :: topology-and-ports`, `@contract :: discovery-and-security`, `@contract :: pentagram-interop` (`@pc-manager/contracts/pentagram-interop.md`, `@pc-manager/initiatives/pentagram-rag-completion.md`).

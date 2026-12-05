@@ -16,7 +16,7 @@
 * **Framework / Host:** Obsidian Plugin API (`obsidian`), esbuild, Vitest, native Node `http` / `crypto`
 * **Target OS / Build Output:** Obsidian Desktop (`plugin/main.js`, `plugin/manifest.json`) + Python/PowerShell automation sidecars (`scripts/`)
 * **Shared Libraries & Local Ports:** Loopback HTTP + MCP bridge on `127.0.0.1:27125`; optional Ollama embeddings on `127.0.0.1:11434` (`embeddinggemma-2:270m`)
-* **Integrates With:** `DeepTutor`, `RAG Manager`, `Anki Pentagram Bridge`, `Practice Engine`, and `cli-anything-obsidian`
+* **Integrates With:** `DeepTutor`, `RAG Manager` (`:27130`), `Anki Pentagram Bridge` (`:8766`), `Practice Engine`, `GaussBoard`, `Mermaid Manager`, `cli-anything-obsidian`, `@contract :: pentagram-interop` (`@pc-manager/contracts/pentagram-interop.md`)
 
 ## 3. Verification & Build Commands
 *(GitHub Actions `.github/workflows/ci.yml` / `build.yml` are the cloud runners to keep local disk lean without bloated `node_modules`.)*
@@ -29,7 +29,7 @@
 * `plugin/src/` — Modular TypeScript source (`main.ts`, `server.ts`, `mcp.ts`, `context.ts`, `editor.ts`, `graph.ts`, `menus.ts`, `settings.ts`, `types.ts`)
 * `plugin/manifest.json` — Obsidian plugin metadata (`obsidian-agent-manager`)
 * `scripts/` — `deeptutor_setup.json`, `deeptutor_sync.py`, `setup_embedding_gemma.ps1`, plus `validate-repo.py` and `report-ci-failure.py`
-* `docs/` — `PRODUCT.md` (Intent), `DECISIONS_AND_TRAPS.md` (Choices & Traps), `ARCHITECTURE.md` (Execution), `VISUAL_LOG.md`
+* `docs/` — `PRODUCT.md` (Intent), `DECISIONS_AND_TRAPS.md` (Choices & Traps), `ARCHITECTURE.md` (Execution & Visual Flows), and `modules/implementation-plan.md` (Pending Roadmap)
 
 ## 5. Critical Trap Warnings (1-Line Pointers)
 *(Full rationale and `file :: symbol` anchors live in `docs/DECISIONS_AND_TRAPS.md`.)*
