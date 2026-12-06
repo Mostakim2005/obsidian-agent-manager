@@ -5,11 +5,11 @@
 * **Health & Diagnostics:** `.\doctor.bat` (or `.\doctor.bat --json`, `.\doctor.bat --smoke`)
 * **Full Runbook & CLI Guide:** `docs/RUNBOOK.md`
 * **Plugin Bridge Endpoint:** Loopback REST + MCP bridge inside Obsidian Desktop on `127.0.0.1:27125`
-* **Ensure Obsidian Bridge Ready:** `python "%USERPROFILE%\.agent-templates\skills\ecosystem\scripts\ecosystem_common.py" ensure-obsidian --vault-name Nihon --json`
+* **Ensure Obsidian Bridge Ready:** `python "%USERPROFILE%\.agent-framework\skills\ecosystem\scripts\ecosystem_common.py" ensure-obsidian --vault-name Nihon --json`
 * **Run Unit Tests (When `node_modules` Present):** `cd plugin && npm run test`
 * **Type Check & Build Bundle:** `cd plugin && npm run build`
 * **If Broken:** Run `python scripts/validate-repo.py` (and `cd plugin && npm run test` when installed); check Section 5 traps and `docs/DECISIONS_AND_TRAPS.md` before changing code.
-* **Doc Impact Check:** `python "%USERPROFILE%\.agent-templates\skills\repo-sync\scripts\doc_graph.py" impact --git-diff .`
+* **Doc Impact Check:** `python "%USERPROFILE%\.agent-framework\skills\repo-sync\scripts\doc_graph.py" impact --git-diff .`
 
 ## 2. Repository Identity & Stack
 * **Project Name:** Obsidian Agent Manager (`obsidian-agent-manager`)

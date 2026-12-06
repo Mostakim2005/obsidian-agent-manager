@@ -6,7 +6,7 @@ Milestone operations guide for `Obsidian Agent Manager` (`obsidian-agent-manager
 * **Health Check (JSON):** `.\doctor.bat --json`
 * **Smoke Test:** `.\doctor.bat --smoke`
 * **Save Diagnostic Report:** `.\doctor.bat --report`
-* **Ensure Obsidian Bridge Running:** `python "%USERPROFILE%\.agent-templates\skills\ecosystem\scripts\ecosystem_common.py" ensure-obsidian --vault-name Nihon --json`
+* **Ensure Obsidian Bridge Running:** `python "%USERPROFILE%\.agent-framework\skills\ecosystem\scripts\ecosystem_common.py" ensure-obsidian --vault-name Nihon --json`
 * **Run EPUB / Inbox Sync:** `python scripts/deeptutor_sync.py --kb <kb-name> --from-inbox`
 
 ## 2. CLI & Sidecar Navigation Guide
