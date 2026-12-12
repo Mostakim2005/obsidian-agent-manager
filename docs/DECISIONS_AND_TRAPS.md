@@ -53,6 +53,26 @@ Folded standalone `docs/VISUAL_LOG.md` flowcharts into `docs/ARCHITECTURE.md` so
 * **Rejected:** Maintaining a separate `docs/VISUAL_LOG.md` that drifted away from `ARCHITECTURE.md`.
 * **Chosen:** Keep subsystem Mermaid diagrams directly inside `docs/ARCHITECTURE.md`.
 
+### RAG Manager Pointer Sync Over KB Duplication
+Migrated `scripts/deeptutor_sync.py` to push zero-duplication `POST /v1/ingest/event` pointer events (with `xref_id` and `source_app: "obsidian"`) to centralized `RAG Manager` (`127.0.0.1:27130`) instead of copying files into `deeptutor kb`, while keeping `--legacy-deeptutor-kb` opt-in for backward compatibility.
+* **Decision Maker:** Human *(Wave 1 pentagram-rag-completion)*
+* **Rejected:** Copying vault notes and `.epub` chapters into per-app DeepTutor KB directories by default, which duplicated storage and drifted from canonical Obsidian edits.
+* **Chosen:** Resolve `RAG Manager` URL, Obsidian vault path, and Bearer tokens dynamically from `ecosystem-registry.json` (`LOCAL_ECOSYSTEM_REGISTRY`) and `ecosystem-secrets.json` (`LOCAL_ECOSYSTEM_SECRETS`), push pointer events, and fail gracefully when `RAG Manager` is offline.
+* **Code Anchors:**
+  * `scripts/deeptutor_sync.py :: discover_rag_manager`
+  * `scripts/deeptutor_sync.py :: push_pointer_events`
+  * `scripts/deeptutor_sync.py :: ingest_into_rag_manager`
+
+### Opt-In Diff Confirmation Guardrail
+Added `confirmEditsWithDiff` (`false` default) and `DiffConfirmModal` so interactive users can review line-by-line diffs before REST/MCP edits mutate notes without blocking headless automated workflows.
+* **Decision Maker:** Human *(Wave 1 implementation)*
+* **Rejected:** Always blocking every `/edit` or MCP edit with a modal dialog, which breaks unattended agent harnesses.
+* **Chosen:** Default `confirmEditsWithDiff: false`; when toggled on in settings, `applyEdit` and `writeVaultFile` show `DiffConfirmModal`, throwing `EditCancelledError` (HTTP `409`) on Reject without mutating and preserving `Ctrl+Z` undo on Accept.
+* **Code Anchors:**
+  * `plugin/src/types.ts :: DEFAULT_SETTINGS`
+  * `plugin/src/ui/diff-confirm-modal.ts :: DiffConfirmModal`
+  * `plugin/src/editor.ts :: EditCancelledError`
+
 ## 2. Do-Not-Touch Engineering Landmines (Traps)
 
 ### Loopback Binding And Origin Rejection

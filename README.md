@@ -27,9 +27,9 @@ flowchart TB
     User([User in Obsidian UI]):::startNode -->|Right-click: Send to Agent Manager| Menus[Pinned Inbox Ring Buffer]:::processNode
     Menus -->|reads inbox queue| Server
 
-    Sidecar[DeepTutor Sync Sidecar: scripts/deeptutor_sync.py]:::processNode -->|fetches context & attachments| Server
-    Sidecar -->|converts .epub to .md & ingests| DT[DeepTutor Knowledge Base]:::serviceNode
-    DT -->|computes embeddings| Ollama[Ollama on 127.0.0.1:11434: embeddinggemma-2:270m]:::serviceNode
+    Sidecar[Sync Sidecar: scripts/deeptutor_sync.py]:::processNode -->|fetches context & attachments| Server
+    Sidecar -->|POST /v1/ingest/event pointer| RAG[RAG Manager on 127.0.0.1:27130]:::serviceNode
+    RAG -->|computes embeddings| Ollama[Ollama on 127.0.0.1:11434: embeddinggemma-2:270m]:::serviceNode
 
     Server -.->|Origin header check: blocks CSRF| SecurityGuard[403 Forbidden Guard]:::trapNode
 
@@ -56,8 +56,9 @@ flowchart TB
 2. **Graph Traversal & Resolved Attachments (`GET /note/graph`, `GET /context/attachments`):**
    - Resolves outgoing `[[wikilinks]]`, incoming backlinks, and embedded attachments (`.png`, `.pdf`, `.epub`) to absolute disk paths so multimodal agent harnesses can open them directly.
 
-3. **Undo-Safe In-Place Editing (`POST /edit`):**
+3. **Undo-Safe In-Place Editing & Diff Confirmation (`POST /edit`, `PATCH /vault/*`):**
    - Applies edits to active notes using CodeMirror transactions (`editor.replaceRange` / `editor.replaceSelection`), ensuring `Ctrl+Z` undo history is preserved without corrupting notes. Background files are safely edited via `app.vault.process()`.
+   - Supports `heading`, `frontmatter`, and `^block-id` (`block`) targets with `append`, `prepend`, and `replace` operations, plus optional `confirmEditsWithDiff` (`DiffConfirmModal`) human-in-the-loop before/after line-diff approval (returns HTTP `409` on Reject).
 
 4. **Built-in Streamable HTTP MCP Server (`POST /mcp`):**
    - Implements Model Context Protocol (JSON-RPC 2.0 `initialize`, `tools/list`, `tools/call`) directly inside the plugin. Antigravity, Claude Code, and Cursor connect natively with zero extra bridge processes.
@@ -67,8 +68,8 @@ flowchart TB
    - Right-click files/attachments in the file explorer: **"Pin file/attachment to Agent Manager"**.
    - Pushes items to an in-memory ring buffer inbox (`GET /inbox`, `POST /inbox/clear`).
 
-6. **DeepTutor Knowledge Base & EPUB Ingestion Helper:**
-   - Python automation script (`scripts/deeptutor_sync.py`) parses `.epub` books into clean chaptered Markdown and indexes notes/attachments into [DeepTutor](https://github.com/HKUDS/DeepTutor) using local embeddings.
+6. **RAG Manager Pointer Sync & Legacy DeepTutor Helper:**
+   - Python automation script (`scripts/deeptutor_sync.py`) resolves `RAG Manager` (`:27130`), vault path, and Bearer tokens from `ecosystem-registry.json` / `ecosystem-secrets.json` and pushes zero-duplication `POST /v1/ingest/event` pointer events (preserving frontmatter `xref_id`), with optional `--legacy-deeptutor-kb` fallback for direct DeepTutor KB ingestion.
 
 ---
 
@@ -130,13 +131,14 @@ powershell -ExecutionPolicy Bypass -File scripts/setup_embedding_gemma.ps1
 
 ---
 
-## DeepTutor & EPUB Ingestion
+## RAG Manager & EPUB Pointer Sync
 
 1. Pin notes, PDFs, or EPUB attachments in Obsidian via the right-click menu.
-2. Ingest pinned items into a DeepTutor Knowledge Base:
+2. Push pointer events for pinned items into centralized `RAG Manager` (`127.0.0.1:27130`):
    ```bash
-   python scripts/deeptutor_sync.py --kb research-study --from-inbox
+   python scripts/deeptutor_sync.py --from-inbox
    ```
+   *(Legacy DeepTutor KB copy/EPUB conversion remains available via `--legacy-deeptutor-kb --kb research-study`.)*
 
 ---
 

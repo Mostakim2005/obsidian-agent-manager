@@ -28,9 +28,9 @@
 * **Structure & Hygiene:** `python scripts/validate-repo.py`
 
 ## 4. Repository Layout
-* `plugin/src/` — Modular TypeScript source (`main.ts`, `server.ts`, `mcp.ts`, `context.ts`, `editor.ts`, `graph.ts`, `menus.ts`, `settings.ts`, `types.ts`)
+* `plugin/src/` — Modular TypeScript source (`main.ts`, `server.ts`, `mcp.ts`, `context.ts`, `editor.ts`, `diff.ts`, `formats.ts`, `formats-obsidian.ts`, `rest-compat.ts`, `graph.ts`, `menus.ts`, `settings.ts`, `types.ts`, `ui/`)
 * `plugin/manifest.json` — Obsidian plugin metadata (`obsidian-agent-manager`)
-* `scripts/` — `doctor.py`, `deeptutor_setup.json`, `deeptutor_sync.py`, `setup_embedding_gemma.ps1`, plus `validate-repo.py` and `report-ci-failure.py`
+* `scripts/` — `doctor.py`, `deeptutor_setup.json`, `deeptutor_sync.py`, `test_deeptutor_sync.py`, `setup_embedding_gemma.ps1`, plus `validate-repo.py` and `report-ci-failure.py`
 * `docs/` — `PRODUCT.md` (Intent), `DECISIONS_AND_TRAPS.md` (Choices & Traps), `ARCHITECTURE.md` (Execution & Visual Flows), `RUNBOOK.md` (Ops/CLI), and `modules/implementation-plan.md` (Pending Roadmap)
 
 ## 5. Critical Trap Warnings (1-Line Pointers)

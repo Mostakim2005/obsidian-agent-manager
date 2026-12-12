@@ -3,6 +3,7 @@ export interface BridgeSettings {
   apiToken: string;
   deepTutorUrl: string;
   deepTutorDefaultKb: string;
+  confirmEditsWithDiff: boolean;
 }
 
 export const DEFAULT_SETTINGS: BridgeSettings = {
@@ -10,6 +11,7 @@ export const DEFAULT_SETTINGS: BridgeSettings = {
   apiToken: "",
   deepTutorUrl: "http://127.0.0.1:8001",
   deepTutorDefaultKb: "obsidian-study",
+  confirmEditsWithDiff: false,
 };
 
 export interface PinnedContextItem {

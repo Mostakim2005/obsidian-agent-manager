@@ -7,14 +7,14 @@ Milestone operations guide for `Obsidian Agent Manager` (`obsidian-agent-manager
 * **Smoke Test:** `.\doctor.bat --smoke`
 * **Save Diagnostic Report:** `.\doctor.bat --report`
 * **Ensure Obsidian Bridge Running:** `python "%USERPROFILE%\.agent-framework\skills\ecosystem\scripts\ecosystem_common.py" ensure-obsidian --vault-name Nihon --json`
-* **Run EPUB / Inbox Sync:** `python scripts/deeptutor_sync.py --kb <kb-name> --from-inbox`
+* **Run RAG Manager Pointer Sync:** `python scripts/deeptutor_sync.py --from-inbox` *(or `--file <path> --dry-run`)*
 
 ## 2. CLI & Sidecar Navigation Guide
 
 | Command | Purpose | Key Flags | Example |
 | :--- | :--- | :--- | :--- |
 | `.\doctor.bat` | Check bridge port `:27125`, manifests & hygiene | `--json`, `--smoke`, `--report` | `.\doctor.bat --json` |
-| `python scripts/deeptutor_sync.py` | Sync pinned inbox notes/EPUBs | `--kb`, `--from-inbox`, `--include-links` | `python scripts/deeptutor_sync.py --kb research --from-inbox` |
+| `python scripts/deeptutor_sync.py` | Push pinned/file pointer events to `RAG Manager` (`--legacy-deeptutor-kb` for legacy KB) | `--from-inbox`, `--include-links`, `--file`, `--event-type`, `--dry-run`, `--fts-only`, `--json`, `--legacy-deeptutor-kb` | `python scripts/deeptutor_sync.py --from-inbox --json` |
 | `cli-anything-obsidian` | Fallback CLI when MCP client cached dead pipe | `--api-key`, `--json` | `cli-anything-obsidian --json` |
 
 ## 3. Targeted Test & Smoke Matrix
@@ -23,7 +23,7 @@ Milestone operations guide for `Obsidian Agent Manager` (`obsidian-agent-manager
 | :--- | :--- | :--- |
 | Security & path traversal checks | `cd plugin && npm run test` *(when `node_modules` installed)* | `.\doctor.bat --smoke` |
 | TypeScript & esbuild bundle | `cd plugin && npm run build` | `python scripts/validate-repo.py` |
-| Sync sidecar syntax | `python -m py_compile scripts/deeptutor_sync.py` | `.\doctor.bat --json` |
+| Sync sidecar syntax & unit tests | `python -m py_compile scripts/deeptutor_sync.py && python -m unittest scripts/test_deeptutor_sync.py` | `.\doctor.bat --json` |
 
 ## 4. Diagnostics & State Locations
 * **Diagnostic Report:** `.\doctor.bat --report` writes `%USERPROFILE%\Downloads\Obsidian Agent Manager - Diagnostic Report.md`.

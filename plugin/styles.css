@@ -76,3 +76,70 @@
   font-size: 0.85em;
   color: var(--text-muted);
 }
+
+/* === Diff Confirmation Modal (oam) === */
+.oam-diff-modal {
+  min-width: min(640px, 88vw);
+}
+.oam-diff-stats {
+  font-size: var(--font-smaller);
+  color: var(--text-muted);
+}
+.oam-diff-view {
+  max-height: 55vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  background: var(--background-secondary);
+  font-family: var(--font-monospace);
+  font-size: var(--font-smaller);
+  line-height: 1.45;
+  margin-bottom: 14px;
+}
+.oam-diff-line {
+  display: grid;
+  grid-template-columns: 3.2em 3.2em 1.4em minmax(0, 1fr);
+  gap: 6px;
+  padding: 2px 8px;
+  border-left: 3px solid transparent;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.oam-diff-added {
+  background: var(--background-modifier-success);
+  border-left-color: var(--text-success);
+  color: var(--text-normal);
+}
+.oam-diff-removed {
+  background: var(--background-modifier-error);
+  border-left-color: var(--text-error);
+  color: var(--text-normal);
+}
+.oam-diff-context {
+  color: var(--text-muted);
+}
+.oam-diff-gutter {
+  color: var(--text-faint);
+  text-align: right;
+  user-select: none;
+}
+.oam-diff-prefix {
+  font-weight: 700;
+  text-align: center;
+  user-select: none;
+}
+.oam-diff-added .oam-diff-prefix {
+  color: var(--text-success);
+}
+.oam-diff-removed .oam-diff-prefix {
+  color: var(--text-error);
+}
+.oam-diff-hunk {
+  padding: 4px 10px;
+  color: var(--text-faint);
+  background: var(--background-primary-alt);
+  border-top: 1px solid var(--background-modifier-border);
+  border-bottom: 1px solid var(--background-modifier-border);
+  text-align: center;
+}

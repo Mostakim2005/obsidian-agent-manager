@@ -1,4 +1,4 @@
-import { App, MarkdownView, requestUrl, TFile } from "obsidian";
+import { App, MarkdownView, parseYaml, requestUrl, TFile } from "obsidian";
 import { createNote } from "./editor";
 import {
   ensureExtensionPath,
@@ -7,6 +7,7 @@ import {
   normalizeCanvasJson,
   renderTemplateContent,
   toggleTaskLineContent,
+  validateBaseYaml,
   validateClipUrl,
   VaultTaskItem,
 } from "./formats";
@@ -113,7 +114,8 @@ export async function manageBase(
   if (typeof opts.content !== "string" || !opts.content.trim()) {
     throw new Error("YAML content string is required for .base file");
   }
-  const normalizedContent = opts.content.endsWith("\n") ? opts.content : `${opts.content}\n`;
+  const validated = validateBaseYaml(opts.content, typeof parseYaml === "function" ? parseYaml : undefined);
+  const normalizedContent = validated.normalized;
 
   if (opts.action === "create") {
     if (existing instanceof TFile && opts.overwrite !== true) {

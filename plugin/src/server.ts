@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { getVaultBasePath, getWorkspaceSnapshot } from "./context";
-import { applyEdit, createNote, openNoteAtLine, readNoteSlice } from "./editor";
+import { applyEdit, ApplyEditOptions, createNote, EditCancelledError, openNoteAtLine, readNoteSlice } from "./editor";
 import { getActiveAttachments, getNoteGraph, searchVaultMetadata } from "./graph";
 import { handleMcpRequest } from "./mcp";
 import { PinnedInbox } from "./menus";
@@ -115,6 +115,10 @@ export class BridgeServer {
   }
 
   private updateDiscovery(register: boolean) {
+    const editOptions: ApplyEditOptions = {
+      confirmWithDiff: Boolean(this.getSettings().confirmEditsWithDiff),
+    };
+
     try {
       const dir = path.dirname(this.discoveryFile);
       fs.mkdirSync(dir, { recursive: true });
@@ -182,6 +186,10 @@ export class BridgeServer {
       return sendJson(res, 401, { error: "Unauthorized" });
     }
 
+    const editOptions: ApplyEditOptions = {
+      confirmWithDiff: Boolean(this.getSettings().confirmEditsWithDiff),
+    };
+
     try {
       // --- Native Obsidian Agent Manager endpoints ---
       if (req.method === "GET" && url.pathname === "/context") {
@@ -207,7 +215,7 @@ export class BridgeServer {
         return sendJson(
           res,
           200,
-          await createNote(this.app, String(body.path ?? ""), String(body.content ?? ""), body.overwrite === true)
+          await createNote(this.app, String(body.path ?? ""), String(body.content ?? ""), body.overwrite === true, editOptions)
         );
       }
       if (req.method === "POST" && url.pathname === "/note/move") {
@@ -227,7 +235,7 @@ export class BridgeServer {
       }
       if (req.method === "POST" && url.pathname === "/edit") {
         const body = await readJsonBody(req);
-        return sendJson(res, 200, await applyEdit(this.app, body as unknown as EditRequest));
+        return sendJson(res, 200, await applyEdit(this.app, body as unknown as EditRequest, editOptions));
       }
       if (req.method === "POST" && url.pathname === "/open") {
         const body = await readJsonBody(req);
@@ -239,7 +247,7 @@ export class BridgeServer {
       }
       if (req.method === "POST" && url.pathname === "/mcp") {
         const body = await readJsonBody(req);
-        const result = await handleMcpRequest(this.app, this.inbox, body);
+        const result = await handleMcpRequest(this.app, this.inbox, body, () => this.getSettings());
         if (result === null) {
           res.writeHead(202);
           res.end();
@@ -292,14 +300,14 @@ export class BridgeServer {
           const active = this.app.workspace.getActiveFile();
           if (!active) return sendJson(res, 404, { error: "No active note" });
           const body = await readRawBody(req);
-          await writeVaultFile(this.app, active.path, body);
+          await writeVaultFile(this.app, active.path, body, editOptions);
           res.writeHead(204);
           res.end();
           return;
         }
         if (req.method === "POST") {
           const body = await readRawBody(req);
-          await appendVaultFile(this.app, undefined, body);
+          await appendVaultFile(this.app, undefined, body, editOptions);
           res.writeHead(204);
           res.end();
           return;
@@ -309,12 +317,17 @@ export class BridgeServer {
           const targetType = String(req.headers["target-type"] ?? "") as "heading" | "frontmatter" | "block" | "";
           const target = req.headers.target ? decodeURIComponent(String(req.headers.target)) : undefined;
           const operation = String(req.headers.operation ?? "replace") as "append" | "prepend" | "replace";
-          await patchVaultNote(this.app, undefined, {
-            targetType: targetType || undefined,
-            target,
-            operation,
-            content: body,
-          });
+          await patchVaultNote(
+            this.app,
+            undefined,
+            {
+              targetType: targetType || undefined,
+              target,
+              operation,
+              content: body,
+            },
+            editOptions
+          );
           res.writeHead(204);
           res.end();
           return;
@@ -347,14 +360,14 @@ export class BridgeServer {
         }
         if (req.method === "PUT") {
           const body = await readRawBody(req);
-          await writeVaultFile(this.app, decoded, body);
+          await writeVaultFile(this.app, decoded, body, editOptions);
           res.writeHead(204);
           res.end();
           return;
         }
         if (req.method === "POST") {
           const body = await readRawBody(req);
-          await appendVaultFile(this.app, decoded, body);
+          await appendVaultFile(this.app, decoded, body, editOptions);
           res.writeHead(204);
           res.end();
           return;
@@ -364,12 +377,17 @@ export class BridgeServer {
           const targetType = String(req.headers["target-type"] ?? "") as "heading" | "frontmatter" | "block" | "";
           const target = req.headers.target ? decodeURIComponent(String(req.headers.target)) : undefined;
           const operation = String(req.headers.operation ?? "replace") as "append" | "prepend" | "replace";
-          await patchVaultNote(this.app, decoded, {
-            targetType: targetType || undefined,
-            target,
-            operation,
-            content: body,
-          });
+          await patchVaultNote(
+            this.app,
+            decoded,
+            {
+              targetType: targetType || undefined,
+              target,
+              operation,
+              content: body,
+            },
+            editOptions
+          );
           res.writeHead(204);
           res.end();
           return;
@@ -384,6 +402,9 @@ export class BridgeServer {
 
       return sendJson(res, 404, { error: "Not found" });
     } catch (err) {
+      if (err instanceof EditCancelledError) {
+        return sendJson(res, 409, { ok: false, cancelled: true, error: err.message });
+      }
       const msg = err instanceof Error ? err.message : String(err);
       const status = msg.toLowerCase().includes("not found") ? 404 : 400;
       return sendJson(res, status, { error: msg });

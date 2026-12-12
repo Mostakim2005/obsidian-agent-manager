@@ -86,5 +86,15 @@ export class AgentManagerSettingTab extends PluginSettingTab {
           }
         })
       );
+
+    new Setting(containerEl)
+      .setName("Confirm agent edits with diff modal")
+      .setDesc("When enabled, incoming REST/MCP note edits open a line-by-line diff preview in Obsidian before applying changes. Off by default for headless agent workflows.")
+      .addToggle((toggle) =>
+        toggle.setValue(this.plugin.settings.confirmEditsWithDiff).onChange(async (val) => {
+          this.plugin.settings.confirmEditsWithDiff = val;
+          await this.plugin.saveSettings();
+        })
+      );
   }
 }

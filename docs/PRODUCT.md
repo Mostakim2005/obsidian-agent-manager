@@ -35,24 +35,29 @@ Resolves outgoing wikilinks, incoming backlinks, and embedded attachments (image
   * `plugin/src/graph.ts :: getNoteGraph`
   * `plugin/src/graph.ts :: getActiveAttachments`
 
-### Undo Safe Editing
-Applies edits to the active note via CodeMirror editor transactions so `Ctrl+Z` undo is preserved, falling back to atomic file writes for inactive notes.
-* **User Intention (Non-Negotiable):** Edits suggested or applied by an AI agent must never corrupt notes or break the user's standard Obsidian undo history.
-* **Visual / UI Behavior:** Modifies note content in place with immediate visual feedback in the active editor.
-* **Verified By:** `plugin/src/editor.ts :: applyEdit`
+### Undo Safe Editing And Diff Confirmation
+Applies edits to the active note via CodeMirror editor transactions so `Ctrl+Z` undo is preserved, falling back to atomic file writes for inactive notes, and optionally gates REST/MCP mutations through `DiffConfirmModal` when `confirmEditsWithDiff` is enabled.
+* **User Intention (Non-Negotiable):** Edits suggested or applied by an AI agent must never corrupt notes or break the user's standard Obsidian undo history, and users must be able to opt into line-by-line diff approval without breaking headless defaults (`confirmEditsWithDiff: false`).
+* **Visual / UI Behavior:** Modifies note content in place with immediate visual feedback in the active editor; when `confirmEditsWithDiff` is enabled, shows a line-by-line before/after diff preview (`+N added · -M removed`) with Reject/Accept buttons (`Esc`/Reject returns HTTP `409` without mutating).
+* **Verified By:** `cd plugin && npm run test` (`plugin/src/__tests__/patch-and-diff.test.ts :: DiffConfirmModal`)
 * **Code Anchors:**
   * `plugin/src/editor.ts :: applyEdit`
+  * `plugin/src/editor.ts :: EditCancelledError`
+  * `plugin/src/diff.ts :: computeLineDiff`
+  * `plugin/src/ui/diff-confirm-modal.ts :: DiffConfirmModal`
 
 ### Built In Streamable MCP Server And Local REST Compatibility
-Built-in JSON-RPC 2.0 Streamable HTTP Model Context Protocol endpoint on `POST /mcp` exposing 23 tools plus a zero-dependency drop-in Local REST API compatibility layer (`GET /`, `/vault/*`, `/active/*`, `/open/*`, `/commands/*`, `/tags/`, `/search/simple/`, `/search/`) replacing the 4.36 MB `obsidian-local-rest-api` plugin.
-* **User Intention (Non-Negotiable):** Maintain a single ultra-fast (<20 ms startup, <55 KB bundle) localhost REST + MCP bridge for external CLIs (`cli-anything-obsidian`), RAG Manager, DeepTutor, GaussBoard, and Mermaid Manager, with one-click "Copy MCP Config" in settings.
-* **Visual / UI Behavior:** Settings tab provides a "Copy MCP Config" button that copies ready-to-paste JSON.
-* **Verified By:** `cd plugin && npm run build` (`plugin/src/mcp.ts :: handleMcpRequest`)
+Built-in JSON-RPC 2.0 Streamable HTTP Model Context Protocol endpoint on `POST /mcp` exposing 23 tools plus a zero-dependency drop-in Local REST API compatibility layer (`GET /`, `/vault/*`, `/active/*`, `/open/*`, `/commands/*`, `/tags/`, `/search/simple/`, `/search/`) replacing the 4.36 MB `obsidian-local-rest-api` plugin. Supports `append`, `prepend`, and `replace` operations across `heading`, `frontmatter`, and `block` (`^block-id`) targets.
+* **User Intention (Non-Negotiable):** Maintain a single ultra-fast (<20 ms startup, <100 KB bundle) localhost REST + MCP bridge for external CLIs (`cli-anything-obsidian`), RAG Manager, DeepTutor, GaussBoard, and Mermaid Manager, with one-click "Copy MCP Config" in settings.
+* **Visual / UI Behavior:** Settings tab provides a "Copy MCP Config" button that copies ready-to-paste JSON and a toggle for "Confirm agent edits with diff modal".
+* **Verified By:** `cd plugin && npm run test` + `cd plugin && npm run build` (`plugin/src/__tests__/patch-and-diff.test.ts :: patchVaultNote`)
 * **Code Anchors:**
   * `plugin/src/rest-compat.ts :: listVaultDirectory`
   * `plugin/src/rest-compat.ts :: readVaultNotePayload`
   * `plugin/src/rest-compat.ts :: writeVaultFile`
   * `plugin/src/rest-compat.ts :: patchVaultNote`
+  * `plugin/src/formats.ts :: computeHeadingPatch`
+  * `plugin/src/formats.ts :: computeBlockPatch`
   * `plugin/src/mcp.ts :: handleMcpRequest`
   * `plugin/src/settings.ts :: AgentManagerSettingTab`
 
@@ -64,6 +69,7 @@ Standalone MCP tools (`obsidian_manage_canvas`, `obsidian_manage_base`, `obsidia
 * **Code Anchors:**
   * `plugin/src/formats.ts :: ensureExtensionPath`
   * `plugin/src/formats.ts :: normalizeCanvasJson`
+  * `plugin/src/formats.ts :: validateBaseYaml`
   * `plugin/src/formats.ts :: extractTasksFromMarkdown`
   * `plugin/src/formats.ts :: toggleTaskLineContent`
   * `plugin/src/formats.ts :: renderTemplateContent`
@@ -99,32 +105,31 @@ Right-click context menus in the editor and file explorer to explicitly push sel
   * `plugin/src/menus.ts :: attachFileMenu`
 
 ### UI UX Parity And Accessibility
-Bot ribbon launcher, `BridgeInspectorModal`, `ConfirmModal` guardrail, live Status Bar monitor, and dedicated zero-hex `plugin/styles.css` with focus-visible and reduced-motion rules.
-* **User Intention (Non-Negotiable):** Provide an intuitive GUI inspector for external agent localhost bridges, safe confirmation before destructive inbox/connection actions, and real-time status bar telemetry.
-* **Visual / UI Behavior:** Ribbon bot icon and status bar open `BridgeInspectorModal`; clearing inbox prompts via `ConfirmModal`.
-* **Verified By:** `cd plugin && npm run build` (`plugin/src/ui/inspector-modal.ts :: BridgeInspectorModal`)
+Bot ribbon launcher, `BridgeInspectorModal`, `ConfirmModal` and `DiffConfirmModal` guardrails, live Status Bar monitor, and dedicated zero-hex `plugin/styles.css` with focus-visible and reduced-motion rules.
+* **User Intention (Non-Negotiable):** Provide an intuitive GUI inspector for external agent localhost bridges, safe confirmation before destructive inbox/edit actions, and real-time status bar telemetry.
+* **Visual / UI Behavior:** Ribbon bot icon and status bar open `BridgeInspectorModal`; clearing inbox prompts via `ConfirmModal`; optional `confirmEditsWithDiff` setting opens `DiffConfirmModal`.
+* **Verified By:** `cd plugin && npm run test` + `cd plugin && npm run build` (`plugin/src/ui/diff-confirm-modal.ts :: DiffConfirmModal`)
 * **Code Anchors:**
   * `plugin/src/ui/inspector-modal.ts :: BridgeInspectorModal`
   * `plugin/src/ui/confirm-modal.ts :: ConfirmModal`
+  * `plugin/src/ui/diff-confirm-modal.ts :: DiffConfirmModal`
   * `plugin/src/main.ts :: AgentManagerPlugin.onload`
 
-### DeepTutor And EPUB Sync
-Python automation script that reads the agent inbox, converts `.epub` books into chaptered Markdown, and ingests notes and attachments into DeepTutor knowledge bases using shared Ollama `embeddinggemma-2`.
-* **User Intention (Non-Negotiable):** Seamless book and research paper ingestion into local hybrid RAG without freezing the workstation or duplicating embedding models in RAM.
-* **Visual / UI Behavior:** Command-line CLI `python scripts/deeptutor_sync.py --kb <kb-name>`.
-* **Verified By:** `python -m py_compile scripts/deeptutor_sync.py`
+### RAG Manager Pointer Sync And Legacy DeepTutor Fallback
+Python automation script that resolves `RAG Manager` (`127.0.0.1:27130`), Obsidian vault paths, and Bearer tokens from `ecosystem-registry.json` and `ecosystem-secrets.json`, pushing zero-duplication `POST /v1/ingest/event` pointer events (preserving `xref_id` and `source_app: "obsidian"`) with graceful offline handling and `--legacy-deeptutor-kb` fallback.
+* **User Intention (Non-Negotiable):** Keep `RAG Manager` as the single zero-duplication index across the Pentagram without duplicating files into `deeptutor kb`, modifying human-owned Markdown bodies, or freezing the workstation.
+* **Visual / UI Behavior:** Command-line CLI `python scripts/deeptutor_sync.py --from-inbox` (or `--file <path>`).
+* **Verified By:** `python -m py_compile scripts/deeptutor_sync.py` + `python -m unittest scripts/test_deeptutor_sync.py`
 * **Code Anchors:**
+  * `scripts/deeptutor_sync.py :: discover_default_manager_url`
+  * `scripts/deeptutor_sync.py :: discover_rag_manager`
+  * `scripts/deeptutor_sync.py :: extract_xref_id`
+  * `scripts/deeptutor_sync.py :: push_pointer_events`
+  * `scripts/deeptutor_sync.py :: ingest_into_rag_manager`
   * `scripts/deeptutor_sync.py :: fetch_bridge_paths`
   * `scripts/deeptutor_sync.py :: convert_epub_to_markdown`
   * `scripts/deeptutor_sync.py :: ingest_into_deeptutor`
 
 ## 3. Planned Features & Wishlist
-*(Execution phases and verification checklist live in [implementation-plan.md](modules/implementation-plan.md).)*
-
-### Diff Confirmation Modal
-Optional visual modal in Obsidian to preview proposed agent edits as a side-by-side diff before accepting or rejecting.
-* **User Intention:** Allow human-in-the-loop inspection of multi-section edits for high-stakes research notes.
-
-### RAG Manager Pointer Sync Migration
-Refactor `scripts/deeptutor_sync.py` to push/link workspace pins into centralized `RAG Manager` (`127.0.0.1:27130`) via `ecosystem-registry.json` and `ecosystem-secrets.json` instead of duplicating files into `deeptutor kb`, aligned with `@contract :: pentagram-interop` and `@pc-manager/initiatives/pentagram-rag-completion.md`.
-* **User Intention:** Keep `RAG Manager` as the single zero-duplication index across the Pentagram while preserving Obsidian's canonical note ownership.
+*(Wave 1 implementation status and verification history live in [implementation-plan.md](modules/implementation-plan.md).)*
+* No pending Wave 1 items remain; future Pentagram parity proposals will be queued here after approval.

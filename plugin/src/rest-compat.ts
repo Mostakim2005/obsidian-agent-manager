@@ -1,5 +1,12 @@
 import { App, MarkdownView, TFile, TFolder } from "obsidian";
-import { applyEdit } from "./editor";
+import {
+  applyEdit,
+  ApplyEditOptions,
+  maybeConfirmDiff,
+  readLiveNoteContent,
+  resolveTargetNoteFile,
+} from "./editor";
+import { computeBlockPatch, computeHeadingPatch } from "./formats";
 import { normalizeSafeVaultPath } from "./security";
 
 interface CommandInternals {
@@ -82,11 +89,16 @@ export async function readVaultNotePayload(
 export async function writeVaultFile(
   app: App,
   rawPath: string,
-  content: string
+  content: string,
+  options?: ApplyEditOptions
 ): Promise<{ ok: true; vaultPath: string; created: boolean; undoSafe: boolean }> {
   const safePath = normalizeSafeVaultPath(rawPath);
   const existing = app.vault.getAbstractFileByPath(safePath);
   if (existing instanceof TFile) {
+    if (options?.confirmWithDiff) {
+      const before = await readLiveNoteContent(app, existing);
+      await maybeConfirmDiff(app, existing.path, "write", before, content, options);
+    }
     const activeView = app.workspace.getActiveViewOfType(MarkdownView);
     if (activeView && activeView.file?.path === existing.path) {
       const editor = activeView.editor;
@@ -113,7 +125,8 @@ export async function writeVaultFile(
 export async function appendVaultFile(
   app: App,
   rawPath: string | undefined,
-  content: string
+  content: string,
+  options?: ApplyEditOptions
 ): Promise<{ ok: true; vaultPath: string; undoSafe: boolean }> {
   const file = rawPath
     ? app.vault.getAbstractFileByPath(normalizeSafeVaultPath(rawPath))
@@ -121,7 +134,7 @@ export async function appendVaultFile(
 
   if (!(file instanceof TFile)) {
     if (rawPath) {
-      const res = await writeVaultFile(app, rawPath, content);
+      const res = await writeVaultFile(app, rawPath, content, options);
       return { ok: true, vaultPath: res.vaultPath, undoSafe: res.undoSafe };
     }
     throw new Error("No active note");
@@ -130,13 +143,22 @@ export async function appendVaultFile(
   const activeView = app.workspace.getActiveViewOfType(MarkdownView);
   if (activeView && activeView.file?.path === file.path) {
     const editor = activeView.editor;
+    const current = editor.getValue();
+    const prefix = current.endsWith("\n") || !current ? "" : "\n";
+    if (options?.confirmWithDiff) {
+      await maybeConfirmDiff(app, file.path, "append", current, `${current}${prefix}${content}`, options);
+    }
     const last = Math.max(0, editor.lineCount() - 1);
-    const prefix = editor.getValue().endsWith("\n") || !editor.getValue() ? "" : "\n";
     editor.replaceRange(`${prefix}${content}`, { line: last, ch: editor.getLine(last).length });
     return { ok: true, vaultPath: file.path, undoSafe: true };
   }
 
-  await app.vault.append(file, content.startsWith("\n") ? content : `\n${content}`);
+  const suffix = content.startsWith("\n") ? content : `\n${content}`;
+  if (options?.confirmWithDiff) {
+    const current = await app.vault.read(file);
+    await maybeConfirmDiff(app, file.path, "append", current, `${current}${suffix}`, options);
+  }
+  await app.vault.append(file, suffix);
   return { ok: true, vaultPath: file.path, undoSafe: false };
 }
 
@@ -181,7 +203,8 @@ export async function patchVaultNote(
     operation?: "append" | "prepend" | "replace";
     content?: string;
     frontmatterPatch?: Record<string, unknown>;
-  }
+  },
+  options?: ApplyEditOptions
 ) {
   const safePath = rawPath ? normalizeSafeVaultPath(rawPath) : undefined;
   if (opts.targetType === "frontmatter" || opts.frontmatterPatch) {
@@ -197,24 +220,87 @@ export async function patchVaultNote(
       }
       patch = { [opts.target]: parsed };
     }
-    return applyEdit(app, {
-      path: safePath,
-      mode: "patch_frontmatter",
-      frontmatterPatch: patch,
-    });
+    return applyEdit(
+      app,
+      {
+        path: safePath,
+        mode: "patch_frontmatter",
+        frontmatterPatch: patch,
+      },
+      options
+    );
   }
 
-  if (opts.targetType === "heading" && opts.target) {
+  const operation = opts.operation ?? "replace";
+  if (operation !== "append" && operation !== "prepend" && operation !== "replace") {
+    throw new Error(`Unsupported patch operation: ${String(operation)}`);
+  }
+
+  if (opts.targetType === "heading") {
+    if (!opts.target || !opts.target.trim()) {
+      throw new Error("Heading target is required for heading patch");
+    }
     const targetHeading = opts.target.split("::").pop()?.trim() ?? opts.target.trim();
-    return applyEdit(app, {
-      path: safePath,
-      mode: "replace_heading",
-      heading: targetHeading,
-      content: opts.content ?? "",
-    });
+    const file = resolveTargetNoteFile(app, safePath);
+    const fullText = await readLiveNoteContent(app, file);
+    const lineEdit = computeHeadingPatch(fullText, targetHeading, operation, opts.content ?? "");
+    return applyEdit(
+      app,
+      {
+        path: file.path,
+        mode: "replace_lines",
+        startLine: lineEdit.startLine,
+        endLine: lineEdit.endLine,
+        content: lineEdit.replacement,
+      },
+      options
+    );
   }
 
-  return appendVaultFile(app, safePath, opts.content ?? "");
+  if (opts.targetType === "block") {
+    if (!opts.target || !opts.target.trim()) {
+      throw new Error("Block target is required for block patch");
+    }
+    const file = resolveTargetNoteFile(app, safePath);
+    const fullText = await readLiveNoteContent(app, file);
+    const lineEdit = computeBlockPatch(fullText, opts.target, operation, opts.content ?? "");
+    return applyEdit(
+      app,
+      {
+        path: file.path,
+        mode: "replace_lines",
+        startLine: lineEdit.startLine,
+        endLine: lineEdit.endLine,
+        content: lineEdit.replacement,
+      },
+      options
+    );
+  }
+
+  if (opts.targetType) {
+    throw new Error(`Unsupported targetType: ${String(opts.targetType)}`);
+  }
+
+  if (operation === "prepend") {
+    const file = resolveTargetNoteFile(app, safePath);
+    const fullText = await readLiveNoteContent(app, file);
+    const firstLine = fullText.split(/\r?\n/)[0] ?? "";
+    const content = opts.content ?? "";
+    const replacement = content ? (firstLine ? `${content}\n${firstLine}` : content) : firstLine;
+    return applyEdit(
+      app,
+      {
+        path: file.path,
+        mode: "replace_lines",
+        startLine: 1,
+        endLine: 1,
+        content: replacement,
+      },
+      options
+    );
+  }
+
+  return appendVaultFile(app, safePath, opts.content ?? "", options);
 }
 
 export function listVaultTags(app: App): { tags: Array<{ tag: string; count: number }> } {

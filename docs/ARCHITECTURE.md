@@ -20,7 +20,7 @@ flowchart TB
     Menus -->|reads inbox queue| Server
 
     Sidecar[Sync Sidecar: scripts/deeptutor_sync.py]:::processNode -->|fetches context & attachments| Server
-    Sidecar -->|converts .epub to .md & ingests| DT[DeepTutor / RAG Manager]:::serviceNode
+    Sidecar -->|POST /v1/ingest/event pointer| DT[RAG Manager :27130 / Legacy DeepTutor]:::serviceNode
     DT -->|computes embeddings| Ollama[Ollama on 127.0.0.1:11434]:::serviceNode
 
     Server -.->|Origin header check: blocks CSRF| SecurityGuard[403 Forbidden Guard]:::trapNode
@@ -41,7 +41,7 @@ flowchart TB
 | **Plugin Host** | Obsidian Plugin API (`obsidian`) | Direct access to active leaf views, CodeMirror editor instances, and metadata cache. |
 | **Bundler** | `esbuild` | Sub-second builds producing a clean, single-file CommonJS `main.js` (<100 KB) with zero bundled binaries. |
 | **Protocol** | Model Context Protocol (MCP) Streamable HTTP + Local REST | Allows Antigravity, Claude Code, Cursor, and `cli-anything-obsidian` to call tools natively over JSON-RPC 2.0 and REST without extra Node processes. |
-| **Embeddings** | Ollama (`embeddinggemma-2:440m` / `270m`) | Compact 768-dimensional model running on CPU (`OLLAMA_NUM_THREAD`) sharing memory across Pentagram apps. |
+| **Embeddings** | Ollama (`embeddinggemma-2:270m`) | Compact 768-dimensional model running on CPU (`OLLAMA_NUM_THREAD`) sharing memory across Pentagram apps. |
 | **EPUB Pipeline** | `ebooklib` + `beautifulsoup4` | Parses `.epub` archives into structured chaptered Markdown with clean headings before ingestion. |
 
 ## 3. Core Subsystems & Feature Flows
@@ -87,17 +87,22 @@ flowchart TD
   * `plugin/src/context.ts :: getActiveHeading`
   * `plugin/src/graph.ts :: getActiveAttachments`
 
-### Undo Safe Editor Transactions
-Applies note updates via active CodeMirror transactions when editing the active note, ensuring the user's `Ctrl+Z` history remains intact.
-* **Plain-English Walkthrough:** When an agent requests `/edit` or `obsidian_edit_note`, the plugin checks if the target file is focused in an open Markdown view. If active, it uses `editor.replaceRange()` or `editor.replaceSelection()`, preserving Obsidian's undo stack. For background notes, it uses `app.vault.process()`.
+### Undo Safe Editor Transactions And Diff Confirmation
+Applies note updates via active CodeMirror transactions when editing the active note, ensuring the user's `Ctrl+Z` history remains intact, and optionally gates REST/MCP mutations with `DiffConfirmModal` when `confirmEditsWithDiff` is enabled.
+* **Plain-English Walkthrough:** When an agent requests `/edit`, `/note/create` (`overwrite`), `PUT`/`PATCH` REST routes, or MCP edit/patch tools, `applyEdit` (and `writeVaultFile`) checks `confirmEditsWithDiff`. When enabled, `DiffConfirmModal` renders a line-by-line before/after diff (`computeLineDiff`); Reject aborts with `EditCancelledError` (HTTP `409`) before any mutation, while Accept applies the change via `editor.replaceRange()` / `editor.replaceSelection()` on active views (preserving `Ctrl+Z`) or `app.vault.process()` in the background. `patchVaultNote` resolves heading sections (`computeHeadingPatch`) and `^block-id` targets (`computeBlockPatch`) for `append`, `prepend`, and `replace` operations.
 
 ```mermaid
 flowchart LR
     classDef startNode fill:#1d4ed8,stroke:#1e3a8a,color:#ffffff
     classDef processNode fill:#0f766e,stroke:#115e59,color:#ffffff
     classDef outputNode fill:#15803d,stroke:#14532d,color:#ffffff
+    classDef trapNode fill:#b91c1c,stroke:#7f1d1d,color:#ffffff
 
-    In([Edit Request]):::startNode --> Check{Is note active in editor?}:::processNode
+    In([Edit or Patch Request]):::startNode --> Gate{confirmEditsWithDiff enabled?}:::processNode
+    Gate -->|Yes| Modal[Open DiffConfirmModal]:::processNode
+    Modal -->|Reject or Esc| Abort([HTTP 409 / EditCancelledError]):::trapNode
+    Modal -->|Accept| Check{Is note active in editor?}:::processNode
+    Gate -->|No| Check
     Check -->|Yes| ActivePath[Apply via CodeMirror editor.replaceRange]:::processNode
     Check -->|No| BgPath[Apply via app.vault.process atomic write]:::processNode
     ActivePath --> UndoStack([Obsidian Undo Stack Preserved: Ctrl+Z]):::outputNode
@@ -107,11 +112,18 @@ flowchart LR
         L1([Blue = Input Request]):::startNode
         L2[Teal = Decision & Execution Branch]:::processNode
         L3([Green = Output Result]):::outputNode
+        L4[Red = Cancelled Without Mutation]:::trapNode
     end
 ```
 
 * **Code Anchors:**
   * `plugin/src/editor.ts :: applyEdit`
+  * `plugin/src/editor.ts :: EditCancelledError`
+  * `plugin/src/rest-compat.ts :: patchVaultNote`
+  * `plugin/src/formats.ts :: computeHeadingPatch`
+  * `plugin/src/formats.ts :: computeBlockPatch`
+  * `plugin/src/diff.ts :: computeLineDiff`
+  * `plugin/src/ui/diff-confirm-modal.ts :: DiffConfirmModal`
 
 ### Safe Note Creation And Path Validation Flow
 Validates incoming note paths against directory traversal and Host-header spoofing before creating or updating vault files.
@@ -161,8 +173,8 @@ Maintains an active directory registry in `~/.obsidian-agent-manager/vaults.json
   * `plugin/src/server.ts :: BridgeServer.updateDiscovery`
   * `plugin/src/server.ts :: BridgeServer.discoveryFile`
 
-### EPUB And Inbox Sync Sidecar
-Reads pinned inbox items from `/inbox`, converts `.epub` books into chaptered Markdown chapters in `.obsidian-agent-manager-staging/`, and ingests them via `deeptutor kb add`. *(Planned upgrade: route ingestion via `RAG Manager :27130` — see [implementation-plan.md](modules/implementation-plan.md).)*
+### RAG Manager Pointer Sync Sidecar
+Reads pinned inbox items from `/inbox` (or direct `--file` paths), resolves `RAG Manager` (`:27130`), Obsidian vault paths, and Bearer tokens dynamically from `ecosystem-registry.json` and `ecosystem-secrets.json`, extracts read-only `xref_id` frontmatter metadata, and pushes `POST /v1/ingest/event` pointer events without duplicating files. Legacy `--legacy-deeptutor-kb` mode remains available for `.epub` Markdown staging into `deeptutor kb add`.
 
 ```mermaid
 flowchart TD
@@ -171,22 +183,16 @@ flowchart TD
     classDef outputNode fill:#15803d,stroke:#14532d,color:#ffffff
 
     UserPin([User Right-Clicks Note / PDF / EPUB -> Pin to Agent Manager]):::startNode --> InboxQueue[Stored in Memory: PinnedInbox Ring Buffer]:::processNode
-    SyncCLI([Run: python scripts/deeptutor_sync.py --kb research]):::startNode --> Fetch[Fetch Items from GET /inbox]:::processNode
-    InboxQueue --> Fetch
-
-    Fetch --> TypeCheck{Is file an .epub?}:::processNode
-    TypeCheck -->|Yes| Convert[Convert EPUB Chapters to Markdown in .staging/]:::processNode
-    TypeCheck -->|No| Direct[Pass Raw Markdown or PDF Path]:::processNode
-
-    Convert --> Ingest[Execute: deeptutor kb add research --doc ...]:::processNode
-    Direct --> Ingest
-
-    Ingest --> Ollama[Compute Embeddings via Ollama on 127.0.0.1:11434]:::processNode
-    Ollama --> KnowledgeBase([DeepTutor Hybrid Knowledge Base Ready for Query]):::outputNode
+    SyncCLI([Run: python scripts/deeptutor_sync.py --from-inbox]):::startNode --> Discover[Resolve RAG Manager & Tokens from Registry/Secrets]:::processNode
+    InboxQueue --> Discover
+    Discover --> Fetch[Fetch Disk Paths + Read-Only xref_id]:::processNode
+    Fetch --> Push[POST /v1/ingest/event source_app=obsidian]:::processNode
+    Push --> Ollama[RAG Manager Indexes via Ollama on 127.0.0.1:11434]:::processNode
+    Ollama --> KnowledgeBase([Centralized Hybrid RAG Index Updated]):::outputNode
 
     subgraph Legend["Legend (Color Guide)"]
         L1([Blue = User Action & CLI Trigger]):::startNode
-        L2[Teal = Processing & Conversion Step]:::processNode
+        L2[Teal = Discovery & Pointer Event Push]:::processNode
         L3([Green = Indexed Knowledge Base Ready]):::outputNode
     end
 ```
@@ -194,15 +200,21 @@ flowchart TD
 * **Code Anchors:**
   * `plugin/src/menus.ts :: attachFileMenu`
   * `plugin/src/menus.ts :: PinnedInbox`
+  * `scripts/deeptutor_sync.py :: discover_default_manager_url`
+  * `scripts/deeptutor_sync.py :: discover_rag_manager`
+  * `scripts/deeptutor_sync.py :: extract_xref_id`
+  * `scripts/deeptutor_sync.py :: push_pointer_events`
+  * `scripts/deeptutor_sync.py :: ingest_into_rag_manager`
   * `scripts/deeptutor_sync.py :: convert_epub_to_markdown`
   * `scripts/deeptutor_sync.py :: ingest_into_deeptutor`
 
 ### UI UX Parity And Accessibility
-Integrates native Obsidian workspace UI touchpoints (ribbon bot launcher, live localhost bridge Status Bar item, `BridgeInspectorModal`, `ConfirmModal`) and WCAG AA accessibility styles (`plugin/styles.css`).
+Integrates native Obsidian workspace UI touchpoints (ribbon bot launcher, live localhost bridge Status Bar item, `BridgeInspectorModal`, `ConfirmModal`, `DiffConfirmModal`) and WCAG AA accessibility styles (`plugin/styles.css`).
 * **Code Anchors:**
   * `plugin/src/main.ts :: AgentManagerPlugin`
   * `plugin/src/ui/inspector-modal.ts :: BridgeInspectorModal`
   * `plugin/src/ui/confirm-modal.ts :: ConfirmModal`
+  * `plugin/src/ui/diff-confirm-modal.ts :: DiffConfirmModal`
 
 ## 4. Recipes: How to Add New Things Safely
 * **To add a new MCP tool or REST endpoint:**

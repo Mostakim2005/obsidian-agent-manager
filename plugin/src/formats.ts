@@ -256,3 +256,298 @@ export function validateClipUrl(rawUrl: string): string {
   }
   return parsed.toString();
 }
+
+export interface PatchLineEdit {
+  startLine: number;
+  endLine: number;
+  replacement: string;
+}
+
+function hasUnbalancedQuotesOnLine(line: string): boolean {
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quote === null) {
+      if (ch === "#") break; // comment starts outside quotes
+      if (ch === "'" || ch === '"') {
+        quote = ch;
+      }
+    } else if (quote === "'") {
+      if (ch === "'") {
+        if (line[i + 1] === "'") {
+          i++; // YAML escaped single quote ''
+        } else {
+          quote = null;
+        }
+      }
+    } else if (quote === '"') {
+      if (ch === "\\") {
+        i++; // escaped char inside double quotes
+      } else if (ch === '"') {
+        quote = null;
+      }
+    }
+  }
+  return quote !== null;
+}
+
+export function validateBaseYaml(
+  rawYaml: string,
+  parseYamlFn?: (yaml: string) => unknown
+): { normalized: string; parsed?: unknown } {
+  if (typeof rawYaml !== "string" || !rawYaml.trim()) {
+    throw new Error("YAML content string is required for .base file");
+  }
+
+  const lines = rawYaml.split(/\r?\n/);
+  let firstContentLine: string | null = null;
+  let hasMappingKey = false;
+  let inBlockScalarIndent: number | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\t+/.test(line)) {
+      throw new Error(`Invalid .base YAML at line ${i + 1}: tabs cannot be used for indentation`);
+    }
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    const indent = line.length - line.trimStart().length;
+    if (inBlockScalarIndent !== null) {
+      if (indent > inBlockScalarIndent) {
+        continue;
+      }
+      inBlockScalarIndent = null;
+    }
+
+    if (firstContentLine === null) {
+      firstContentLine = trimmed;
+      if (trimmed.startsWith("-") && !trimmed.startsWith("---")) {
+        throw new Error("Invalid .base YAML: root document must be a YAML mapping, not a list");
+      }
+    }
+
+    if (/^(?:[A-Za-z0-9_.-]+|"[^"]+"|'[^']+')\s*:/.test(trimmed)) {
+      hasMappingKey = true;
+    }
+
+    if (hasUnbalancedQuotesOnLine(line)) {
+      throw new Error(`Invalid .base YAML at line ${i + 1}: unbalanced quotes`);
+    }
+
+    if (/:\s*[|>][+-]?\d*\s*(?:#.*)?$/.test(trimmed)) {
+      inBlockScalarIndent = indent;
+    }
+  }
+
+  if (!hasMappingKey) {
+    throw new Error("Invalid .base YAML: expected at least one YAML mapping key");
+  }
+
+  let parsed: unknown;
+  if (parseYamlFn) {
+    try {
+      parsed = parseYamlFn(rawYaml);
+    } catch (err) {
+      throw new Error(`Invalid .base YAML: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (parsed !== undefined) {
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("Invalid .base YAML: root document must be a YAML mapping");
+      }
+      const obj = parsed as Record<string, unknown>;
+      if (obj.views !== undefined && !Array.isArray(obj.views)) {
+        throw new Error("Invalid .base YAML: 'views' must be a YAML list");
+      }
+    }
+  }
+
+  return {
+    normalized: rawYaml.endsWith("\n") ? rawYaml : `${rawYaml}\n`,
+    parsed,
+  };
+}
+
+export function computeHeadingPatch(
+  fullText: string,
+  headingQuery: string,
+  operation: "append" | "prepend" | "replace",
+  content: string
+): PatchLineEdit {
+  const cleanQuery = headingQuery.replace(/^#+\s*/, "").trim().toLowerCase();
+  if (!cleanQuery) {
+    throw new Error("Heading target is required for heading patch");
+  }
+
+  const lines = fullText.split(/\r?\n/);
+  let inFence = false;
+  let fenceChar = "";
+  let startIdx = -1;
+  let targetLevel = 0;
+  let endIdx = lines.length - 1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fenceMatch = FENCE_RE.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      if (!inFence) {
+        inFence = true;
+        fenceChar = marker;
+      } else if (marker === fenceChar) {
+        inFence = false;
+        fenceChar = "";
+      }
+      continue;
+    }
+    if (inFence) continue;
+
+    const headingMatch = /^(#{1,6})\s+(.+?)\s*#*$/.exec(line);
+    if (!headingMatch) continue;
+    const level = headingMatch[1].length;
+    const title = headingMatch[2].trim().toLowerCase();
+
+    if (startIdx === -1) {
+      if (title === cleanQuery) {
+        startIdx = i;
+        targetLevel = level;
+      }
+    } else if (level <= targetLevel) {
+      endIdx = i - 1;
+      break;
+    }
+  }
+
+  if (startIdx === -1) {
+    throw new Error(`Heading not found: ${headingQuery}`);
+  }
+
+  if (operation === "replace") {
+    return {
+      startLine: startIdx + 1,
+      endLine: endIdx + 1,
+      replacement: content,
+    };
+  }
+
+  if (operation === "prepend") {
+    return {
+      startLine: startIdx + 1,
+      endLine: startIdx + 1,
+      replacement: content ? `${lines[startIdx]}\n${content}` : lines[startIdx],
+    };
+  }
+
+  if (operation === "append") {
+    let insertAfter = endIdx;
+    while (insertAfter > startIdx && lines[insertAfter].trim() === "") {
+      insertAfter--;
+    }
+    return {
+      startLine: insertAfter + 1,
+      endLine: insertAfter + 1,
+      replacement: content ? `${lines[insertAfter]}\n${content}` : lines[insertAfter],
+    };
+  }
+
+  throw new Error(`Unsupported patch operation: ${String(operation)}`);
+}
+
+export function computeBlockPatch(
+  fullText: string,
+  rawBlockId: string,
+  operation: "append" | "prepend" | "replace",
+  content: string
+): PatchLineEdit {
+  const blockId = rawBlockId.trim().replace(/^\^/, "");
+  if (!blockId) {
+    throw new Error("Block target ID is required for block patch");
+  }
+
+  const escaped = blockId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const blockRe = new RegExp(`(?:^|\\s)\\^${escaped}\\s*$`);
+  const lines = fullText.split(/\r?\n/);
+  let inFence = false;
+  let fenceChar = "";
+  let blockLineIdx = -1;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fenceMatch = FENCE_RE.exec(line);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      if (!inFence) {
+        inFence = true;
+        fenceChar = marker;
+      } else if (marker === fenceChar) {
+        inFence = false;
+        fenceChar = "";
+      }
+      continue;
+    }
+    if (inFence) continue;
+
+    if (blockRe.test(line)) {
+      blockLineIdx = i;
+      break;
+    }
+  }
+
+  if (blockLineIdx === -1) {
+    throw new Error(`Block ID not found: ^${blockId}`);
+  }
+
+  const origLine = lines[blockLineIdx];
+  const isStandaloneMarker = origLine.trim() === `^${blockId}`;
+  let blockStartIdx = blockLineIdx;
+  if (isStandaloneMarker) {
+    while (blockStartIdx > 0 && lines[blockStartIdx - 1].trim() !== "" && !/^#{1,6}\s/.test(lines[blockStartIdx - 1])) {
+      blockStartIdx--;
+    }
+  }
+
+  if (operation === "prepend") {
+    return {
+      startLine: blockStartIdx + 1,
+      endLine: blockStartIdx + 1,
+      replacement: content ? `${content}\n${lines[blockStartIdx]}` : lines[blockStartIdx],
+    };
+  }
+
+  if (operation === "append") {
+    if (isStandaloneMarker) {
+      return {
+        startLine: blockLineIdx + 1,
+        endLine: blockLineIdx + 1,
+        replacement: content ? `${content}\n${origLine}` : origLine,
+      };
+    }
+    return {
+      startLine: blockLineIdx + 1,
+      endLine: blockLineIdx + 1,
+      replacement: content ? `${origLine}\n${content}` : origLine,
+    };
+  }
+
+  if (operation === "replace") {
+    const hasBlockSuffix = blockRe.test(content);
+    const trimmedContent = content.replace(/\s+$/, "");
+    let replacement: string;
+    if (hasBlockSuffix) {
+      replacement = content;
+    } else if (!trimmedContent) {
+      replacement = `^${blockId}`;
+    } else if (isStandaloneMarker || trimmedContent.includes("\n")) {
+      replacement = `${trimmedContent}\n^${blockId}`;
+    } else {
+      replacement = `${trimmedContent} ^${blockId}`;
+    }
+    return {
+      startLine: blockStartIdx + 1,
+      endLine: blockLineIdx + 1,
+      replacement,
+    };
+  }
+
+  throw new Error(`Unsupported patch operation: ${String(operation)}`);
+}

@@ -1,6 +1,6 @@
 import { App } from "obsidian";
 import { getWorkspaceSnapshot } from "./context";
-import { applyEdit, createNote, openNoteAtLine, readNoteSlice } from "./editor";
+import { applyEdit, ApplyEditOptions, createNote, openNoteAtLine, readNoteSlice } from "./editor";
 import {
   applyNoteTemplate,
   clipUrlToNote,
@@ -23,7 +23,7 @@ import {
   patchVaultNote,
   simpleTextSearch,
 } from "./rest-compat";
-import { EditRequest } from "./types";
+import { BridgeSettings, EditRequest } from "./types";
 
 const MCP_TOOLS = [
   {
@@ -98,13 +98,14 @@ const MCP_TOOLS = [
   },
   {
     name: "obsidian_patch_note",
-    description: "Patch a specific heading section or YAML frontmatter key inside a note (or the active note).",
+    description: "Patch a specific heading section, ^block-id block, or YAML frontmatter key inside a note (or the active note).",
     inputSchema: {
       type: "object",
       properties: {
         path: { type: "string" },
         targetType: { type: "string", enum: ["heading", "frontmatter", "block"] },
         target: { type: "string" },
+        operation: { type: "string", enum: ["append", "prepend", "replace"] },
         content: { type: "string" },
         frontmatterPatch: { type: "object" },
       },
@@ -283,7 +284,12 @@ const MCP_TOOLS = [
   },
 ];
 
-export async function handleMcpRequest(app: App, inbox: PinnedInbox, rpc: Record<string, unknown>) {
+export async function handleMcpRequest(
+  app: App,
+  inbox: PinnedInbox,
+  rpc: Record<string, unknown>,
+  getSettings?: () => BridgeSettings
+) {
   const id = rpc.id ?? null;
   const method = String(rpc.method ?? "");
   const params = (rpc.params ?? {}) as Record<string, unknown>;
@@ -315,6 +321,9 @@ export async function handleMcpRequest(app: App, inbox: PinnedInbox, rpc: Record
   if (method === "tools/call") {
     const toolName = String(params.name ?? "");
     const args = (params.arguments ?? {}) as Record<string, unknown>;
+    const editOptions: ApplyEditOptions = {
+      confirmWithDiff: Boolean(getSettings?.().confirmEditsWithDiff),
+    };
     try {
       let data: unknown;
       switch (toolName) {
@@ -340,21 +349,27 @@ export async function handleMcpRequest(app: App, inbox: PinnedInbox, rpc: Record
           );
           break;
         case "obsidian_edit_note":
-          data = await applyEdit(app, args as unknown as EditRequest);
+          data = await applyEdit(app, args as unknown as EditRequest, editOptions);
           break;
         case "obsidian_create_note":
-          data = await createNote(app, String(args.path ?? ""), String(args.content ?? ""), args.overwrite === true);
+          data = await createNote(app, String(args.path ?? ""), String(args.content ?? ""), args.overwrite === true, editOptions);
           break;
         case "obsidian_append_note":
-          data = await appendVaultFile(app, args.path as string | undefined, String(args.content ?? ""));
+          data = await appendVaultFile(app, args.path as string | undefined, String(args.content ?? ""), editOptions);
           break;
         case "obsidian_patch_note":
-          data = await patchVaultNote(app, args.path as string | undefined, {
-            targetType: args.targetType as "heading" | "frontmatter" | "block" | undefined,
-            target: args.target as string | undefined,
-            content: args.content as string | undefined,
-            frontmatterPatch: args.frontmatterPatch as Record<string, unknown> | undefined,
-          });
+          data = await patchVaultNote(
+            app,
+            args.path as string | undefined,
+            {
+              targetType: args.targetType as "heading" | "frontmatter" | "block" | undefined,
+              target: args.target as string | undefined,
+              operation: args.operation as "append" | "prepend" | "replace" | undefined,
+              content: args.content as string | undefined,
+              frontmatterPatch: args.frontmatterPatch as Record<string, unknown> | undefined,
+            },
+            editOptions
+          );
           break;
         case "obsidian_delete_note":
           data = await deleteVaultFile(app, String(args.path ?? ""));
