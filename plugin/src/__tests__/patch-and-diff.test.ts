@@ -1,152 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-
-interface ElementCreateOpts {
-  text?: string;
-  cls?: string;
-  attr?: Record<string, string>;
-}
-
-class MockElement {
-  children: MockElement[] = [];
-  classes = new Set<string>();
-  attrs: Record<string, string> = {};
-  listeners = new Map<string, Array<() => void>>();
-  text = "";
-  focused = false;
-
-  constructor(public readonly tag: string, opts?: ElementCreateOpts) {
-    if (opts?.text !== undefined) this.text = opts.text;
-    if (opts?.cls) this.addClass(...opts.cls.split(/\s+/).filter(Boolean));
-    if (opts?.attr) Object.assign(this.attrs, opts.attr);
-  }
-
-  empty(): void {
-    this.children = [];
-    this.text = "";
-  }
-
-  addClass(...names: string[]): void {
-    for (const n of names) this.classes.add(n);
-  }
-
-  setAttribute(k: string, v: string): void {
-    this.attrs[k] = v;
-  }
-
-  createEl(tag: string, opts?: ElementCreateOpts): MockElement {
-    const child = new MockElement(tag, opts);
-    this.children.push(child);
-    return child;
-  }
-
-  createDiv(opts?: ElementCreateOpts): MockElement {
-    return this.createEl("div", opts);
-  }
-
-  addEventListener(evt: string, cb: () => void): void {
-    const arr = this.listeners.get(evt) ?? [];
-    arr.push(cb);
-    this.listeners.set(evt, arr);
-  }
-
-  click(): void {
-    for (const cb of this.listeners.get("click") ?? []) cb();
-  }
-
-  focus(): void {
-    this.focused = true;
-  }
-
-  findAll(predicate: (el: MockElement) => boolean): MockElement[] {
-    const out: MockElement[] = [];
-    if (predicate(this)) out.push(this);
-    for (const child of this.children) {
-      out.push(...child.findAll(predicate));
-    }
-    return out;
-  }
-}
-
-const modalInstances: MockModal[] = [];
-
-class MockTFile {
-  stat = { ctime: 1, mtime: 2, size: 10 };
-  constructor(public path: string, public basename = path.split("/").pop() ?? path) {}
-}
-
-class MockMarkdownView {
-  constructor(public file: MockTFile | null, public editor: MockEditor) {}
-}
-
-interface MockEditor {
-  value: string;
-  replaceRangeCalls: Array<{ text: string; from: { line: number; ch: number }; to: { line: number; ch: number } }>;
-  getValue: () => string;
-  lineCount: () => number;
-  getLine: (line: number) => string;
-  replaceRange: (text: string, from: { line: number; ch: number }, to: { line: number; ch: number }) => void;
-  replaceSelection: (text: string) => void;
-  getSelection: () => string;
-}
-
-class MockModal {
-  contentEl = new MockElement("div");
-  modalEl = new MockElement("div");
-  scopeHandlers: Array<{ mods: string[]; key: string; cb: () => boolean }> = [];
-  scope = {
-    register: (mods: string[], key: string, cb: () => boolean) => {
-      this.scopeHandlers.push({ mods, key, cb });
-    },
-  };
-  isOpen = false;
-
-  constructor(public app: unknown) {
-    modalInstances.push(this);
-  }
-
-  open(): void {
-    this.isOpen = true;
-    this.onOpen();
-  }
-
-  close(): void {
-    if (!this.isOpen) return;
-    this.isOpen = false;
-    this.onClose();
-  }
-
-  onOpen(): void {}
-  onClose(): void {}
-}
-
-vi.mock("obsidian", () => ({
-  App: class {},
-  TFolder: class {},
-  TFile: MockTFile,
-  MarkdownView: MockMarkdownView,
-  Modal: MockModal,
-  requestUrl: vi.fn(),
-  parseYaml: (yaml: string) => {
-    if (yaml.includes("bad: [unclosed")) {
-      throw new Error("unexpected end of the stream");
-    }
-    if (yaml.trim() === "just-a-string") {
-      return "just-a-string";
-    }
-    if (yaml.includes("views: invalid")) {
-      return { views: "invalid" };
-    }
-    return { views: [{ type: "table", name: "Study" }] };
-  },
-}));
-
 import { App } from "obsidian";
+import { beforeEach, describe, expect, it } from "vitest";
 import { collapseDiffContext, computeLineDiff, previewFrontmatterPatch } from "../diff";
 import { applyEdit, EditCancelledError } from "../editor";
 import { manageBase } from "../formats-obsidian";
 import { patchVaultNote, writeVaultFile } from "../rest-compat";
 import { DEFAULT_SETTINGS } from "../types";
 import { DiffConfirmModal } from "../ui/diff-confirm-modal";
+import { modalInstances, MockEditor, MockMarkdownView, MockTFile } from "./obsidian-mock";
 
 function createMockEditor(initial: string): MockEditor {
   const editor: MockEditor = {
@@ -320,7 +180,6 @@ describe("diff utilities, patchVaultNote, manageBase, and DiffConfirmModal", () 
       "Notes/Lab.md"
     );
 
-    // Reject edit via DiffConfirmModal click
     const rejectPromise = applyEdit(
       app,
       { path: "Notes/Lab.md", mode: "replace_lines", startLine: 2, endLine: 2, content: "Changed" },
@@ -340,7 +199,6 @@ describe("diff utilities, patchVaultNote, manageBase, and DiffConfirmModal", () 
     expect(editor!.value).toBe("Line 1\nLine 2");
     expect(editor!.replaceRangeCalls.length).toBe(0);
 
-    // Reject writeVaultFile via Escape key
     const rejectWritePromise = writeVaultFile(app, "Notes/Lab.md", "Overwritten", { confirmWithDiff: true });
     await Promise.resolve();
     const escModal = modalInstances[modalInstances.length - 1];
@@ -350,7 +208,6 @@ describe("diff utilities, patchVaultNote, manageBase, and DiffConfirmModal", () 
     await expect(rejectWritePromise).rejects.toBeInstanceOf(EditCancelledError);
     expect(editor!.value).toBe("Line 1\nLine 2");
 
-    // Accept edit via DiffConfirmModal -> preserves undo-safe editor.replaceRange
     const acceptPromise = applyEdit(
       app,
       { path: "Notes/Lab.md", mode: "replace_lines", startLine: 2, endLine: 2, content: "Line 2 Accepted" },
@@ -369,6 +226,6 @@ describe("diff utilities, patchVaultNote, manageBase, and DiffConfirmModal", () 
     expect(res).toEqual({ ok: true, vaultPath: "Notes/Lab.md", mode: "replace_lines", undoSafe: true });
     expect(editor!.value).toBe("Line 1\nLine 2 Accepted");
     expect(editor!.replaceRangeCalls.length).toBe(1);
-    expect(store.get("Notes/Lab.md")).toBe("Line 1\nLine 2"); // active note mutated via editor buffer, not raw store write
+    expect(store.get("Notes/Lab.md")).toBe("Line 1\nLine 2");
   });
 });
