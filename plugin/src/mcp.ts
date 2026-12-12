@@ -1,6 +1,13 @@
 import { App } from "obsidian";
 import { getWorkspaceSnapshot } from "./context";
 import { applyEdit, createNote, openNoteAtLine, readNoteSlice } from "./editor";
+import {
+  manageBase,
+  manageCanvas,
+  manageProperties,
+  queryVaultTasks,
+  toggleVaultTask,
+} from "./formats-obsidian";
 import { getActiveAttachments, getNoteGraph, searchVaultMetadata } from "./graph";
 import { PinnedInbox } from "./menus";
 import {
@@ -129,11 +136,84 @@ const MCP_TOOLS = [
   },
   {
     name: "obsidian_open_note",
-    description: "Open a note in Obsidian and optionally jump to a 1-indexed line.",
+    description: "Open a note, canvas, or base file in Obsidian and optionally jump to a 1-indexed line or open in a new tab.",
     inputSchema: {
       type: "object",
       required: ["path"],
-      properties: { path: { type: "string" }, line: { type: "number" } },
+      properties: {
+        path: { type: "string" },
+        line: { type: "number" },
+        newTab: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "obsidian_manage_canvas",
+    description: "Read, create, or update an Obsidian JSON Canvas (.canvas) whiteboard file (e.g. inside Whiteboards/).",
+    inputSchema: {
+      type: "object",
+      required: ["action", "path"],
+      properties: {
+        action: { type: "string", enum: ["read", "create", "update"] },
+        path: { type: "string" },
+        canvas: { type: "object" },
+        content: { type: "string" },
+        overwrite: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "obsidian_manage_base",
+    description: "Read, create, or update an Obsidian Bases (.base) YAML database view file.",
+    inputSchema: {
+      type: "object",
+      required: ["action", "path"],
+      properties: {
+        action: { type: "string", enum: ["read", "create", "update"] },
+        path: { type: "string" },
+        content: { type: "string" },
+        overwrite: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "obsidian_query_tasks",
+    description: "Query Markdown task checkboxes ([ ], [x], [/], [-]) in a note, folder, or across the vault.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        path: { type: "string" },
+        folder: { type: "string" },
+        status: { type: "string", enum: ["open", "done", "all"] },
+        limit: { type: "number" },
+      },
+    },
+  },
+  {
+    name: "obsidian_toggle_task",
+    description: "Toggle or set a Markdown task checkbox on a 1-indexed line (Ctrl+Z undo-safe when the note is active).",
+    inputSchema: {
+      type: "object",
+      required: ["line"],
+      properties: {
+        path: { type: "string" },
+        line: { type: "number" },
+        status: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "obsidian_manage_properties",
+    description: "Get, set, or remove YAML frontmatter properties (e.g. xref_id, tags, source_app) on a note.",
+    inputSchema: {
+      type: "object",
+      required: ["action"],
+      properties: {
+        action: { type: "string", enum: ["get", "set", "remove"] },
+        path: { type: "string" },
+        properties: { type: "object" },
+        keys: { type: "array", items: { type: "string" } },
+      },
     },
   },
   {
@@ -257,7 +337,48 @@ export async function handleMcpRequest(app: App, inbox: PinnedInbox, rpc: Record
           if (typeof args.path !== "string" || !args.path.trim()) {
             throw new Error("path is required");
           }
-          data = await openNoteAtLine(app, args.path, args.line as number | undefined);
+          data = await openNoteAtLine(app, args.path, args.line as number | undefined, args.newTab === true);
+          break;
+        case "obsidian_manage_canvas":
+          data = await manageCanvas(app, {
+            action: String(args.action ?? "") as "read" | "create" | "update",
+            path: String(args.path ?? ""),
+            canvas: args.canvas,
+            content: args.content as string | undefined,
+            overwrite: args.overwrite === true,
+          });
+          break;
+        case "obsidian_manage_base":
+          data = await manageBase(app, {
+            action: String(args.action ?? "") as "read" | "create" | "update",
+            path: String(args.path ?? ""),
+            content: args.content as string | undefined,
+            overwrite: args.overwrite === true,
+          });
+          break;
+        case "obsidian_query_tasks":
+          data = await queryVaultTasks(app, {
+            path: args.path as string | undefined,
+            folder: args.folder as string | undefined,
+            status: args.status as "open" | "done" | "all" | undefined,
+            limit: args.limit as number | undefined,
+          });
+          break;
+        case "obsidian_toggle_task":
+          data = await toggleVaultTask(
+            app,
+            args.path as string | undefined,
+            Number(args.line),
+            args.status as string | undefined
+          );
+          break;
+        case "obsidian_manage_properties":
+          data = await manageProperties(app, {
+            action: String(args.action ?? "") as "get" | "set" | "remove",
+            path: args.path as string | undefined,
+            properties: args.properties as Record<string, unknown> | undefined,
+            keys: args.keys as string[] | undefined,
+          });
           break;
         case "obsidian_search_vault":
           data =

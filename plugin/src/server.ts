@@ -231,7 +231,11 @@ export class BridgeServer {
       }
       if (req.method === "POST" && url.pathname === "/open") {
         const body = await readJsonBody(req);
-        return sendJson(res, 200, await openNoteAtLine(this.app, String(body.path ?? ""), body.line as number | undefined));
+        return sendJson(
+          res,
+          200,
+          await openNoteAtLine(this.app, String(body.path ?? ""), body.line as number | undefined, body.newTab === true)
+        );
       }
       if (req.method === "POST" && url.pathname === "/mcp") {
         const body = await readJsonBody(req);

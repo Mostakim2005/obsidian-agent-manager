@@ -187,16 +187,16 @@ export async function applyEdit(app: App, req: EditRequest) {
   throw new Error(`Unsupported edit mode: ${String(req.mode)}`);
 }
 
-export async function openNoteAtLine(app: App, vaultPath: string, line?: number) {
+export async function openNoteAtLine(app: App, vaultPath: string, line?: number, newTab = false) {
   const safePath = normalizeSafeVaultPath(vaultPath);
   const file = app.vault.getAbstractFileByPath(safePath);
   if (!(file instanceof TFile)) throw new Error("Note not found");
-  const leaf = app.workspace.getLeaf(false);
+  const leaf = app.workspace.getLeaf(newTab ? "tab" : false);
   await leaf.openFile(file);
   if (typeof line === "number" && leaf.view instanceof MarkdownView) {
     const pos = { line: Math.max(0, line - 1), ch: 0 };
     leaf.view.editor.setCursor(pos);
     leaf.view.editor.scrollIntoView({ from: pos, to: pos }, true);
   }
-  return { ok: true, vaultPath: file.path, line: line ?? 1 };
+  return { ok: true, vaultPath: file.path, line: line ?? 1, newTab };
 }

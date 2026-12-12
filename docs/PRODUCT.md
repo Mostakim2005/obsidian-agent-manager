@@ -44,7 +44,7 @@ Applies edits to the active note via CodeMirror editor transactions so `Ctrl+Z` 
   * `plugin/src/editor.ts :: applyEdit`
 
 ### Built In Streamable MCP Server And Local REST Compatibility
-Built-in JSON-RPC 2.0 Streamable HTTP Model Context Protocol endpoint on `POST /mcp` exposing 16 tools plus a zero-dependency drop-in Local REST API compatibility layer (`GET /`, `/vault/*`, `/active/*`, `/open/*`, `/commands/*`, `/tags/`, `/search/simple/`, `/search/`) replacing the 4.36 MB `obsidian-local-rest-api` plugin.
+Built-in JSON-RPC 2.0 Streamable HTTP Model Context Protocol endpoint on `POST /mcp` exposing 21 tools plus a zero-dependency drop-in Local REST API compatibility layer (`GET /`, `/vault/*`, `/active/*`, `/open/*`, `/commands/*`, `/tags/`, `/search/simple/`, `/search/`) replacing the 4.36 MB `obsidian-local-rest-api` plugin.
 * **User Intention (Non-Negotiable):** Maintain a single ultra-fast (<20 ms startup, <55 KB bundle) localhost REST + MCP bridge for external CLIs (`cli-anything-obsidian`), RAG Manager, DeepTutor, GaussBoard, and Mermaid Manager, with one-click "Copy MCP Config" in settings.
 * **Visual / UI Behavior:** Settings tab provides a "Copy MCP Config" button that copies ready-to-paste JSON.
 * **Verified By:** `cd plugin && npm run build` (`plugin/src/mcp.ts :: handleMcpRequest`)
@@ -55,6 +55,22 @@ Built-in JSON-RPC 2.0 Streamable HTTP Model Context Protocol endpoint on `POST /
   * `plugin/src/rest-compat.ts :: patchVaultNote`
   * `plugin/src/mcp.ts :: handleMcpRequest`
   * `plugin/src/settings.ts :: AgentManagerSettingTab`
+
+### Standalone Canvas, Bases, Tasks, And Properties Parity
+Standalone MCP tools (`obsidian_manage_canvas`, `obsidian_manage_base`, `obsidian_query_tasks`, `obsidian_toggle_task`, `obsidian_manage_properties`) plus `newTab` opening support so external harnesses can manage `.canvas` whiteboards, `.base` database views, Markdown task checklists, and YAML frontmatter properties without depending on the official Obsidian CLI or external plugins.
+* **User Intention (Non-Negotiable):** Keep Obsidian Agent Manager 100% self-sufficient for all Pentagram vault operations while preserving `Ctrl+Z` undo history on active task toggles and validating `.canvas` JSON and vault paths.
+* **Visual / UI Behavior:** `.canvas` and `.base` files are validated, written safely inside the vault, and can be opened directly in tabs via `obsidian_open_note`.
+* **Verified By:** `cd plugin && npm run test` (`plugin/src/__tests__/formats.test.ts`)
+* **Code Anchors:**
+  * `plugin/src/formats.ts :: ensureExtensionPath`
+  * `plugin/src/formats.ts :: normalizeCanvasJson`
+  * `plugin/src/formats.ts :: extractTasksFromMarkdown`
+  * `plugin/src/formats.ts :: toggleTaskLineContent`
+  * `plugin/src/formats-obsidian.ts :: manageCanvas`
+  * `plugin/src/formats-obsidian.ts :: manageBase`
+  * `plugin/src/formats-obsidian.ts :: queryVaultTasks`
+  * `plugin/src/formats-obsidian.ts :: toggleVaultTask`
+  * `plugin/src/formats-obsidian.ts :: manageProperties`
 
 ### Safe Note Creation And Security Hardening
 Safely creates new Markdown notes (`/note/create` and `obsidian_create_note`) with automatic parent directory creation, path traversal defense, and host header validation.

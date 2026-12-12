@@ -206,7 +206,7 @@ Integrates native Obsidian workspace UI touchpoints (ribbon bot launcher, live l
 
 ## 4. Recipes: How to Add New Things Safely
 * **To add a new MCP tool or REST endpoint:**
-  1. Implement the pure vault operation in `plugin/src/editor.ts`, `plugin/src/graph.ts`, or `plugin/src/rest-compat.ts` using `normalizeSafeVaultPath`.
+  1. Implement the pure vault operation in `plugin/src/editor.ts`, `plugin/src/graph.ts`, `plugin/src/formats-obsidian.ts`, or `plugin/src/rest-compat.ts` using `normalizeSafeVaultPath` (with pure testable parsers in `plugin/src/formats.ts`).
   2. Register the tool schema and handler in `plugin/src/mcp.ts :: MCP_TOOLS` and `plugin/src/server.ts :: BridgeServer.handleRequest`.
   3. Add unit coverage in `plugin/src/__tests__/` and update `docs/PRODUCT.md`.
 
