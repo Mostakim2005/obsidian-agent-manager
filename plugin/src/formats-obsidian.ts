@@ -1,9 +1,13 @@
-import { App, MarkdownView, TFile } from "obsidian";
+import { App, MarkdownView, requestUrl, TFile } from "obsidian";
+import { createNote } from "./editor";
 import {
   ensureExtensionPath,
   extractTasksFromMarkdown,
+  htmlToMarkdownSimple,
   normalizeCanvasJson,
+  renderTemplateContent,
   toggleTaskLineContent,
+  validateClipUrl,
   VaultTaskItem,
 } from "./formats";
 import { normalizeSafeVaultPath } from "./security";
@@ -318,4 +322,75 @@ export async function manageProperties(
   }
 
   throw new Error(`Unsupported properties action: ${String(opts.action)}`);
+}
+
+export async function applyNoteTemplate(
+  app: App,
+  opts: {
+    targetPath: string;
+    templatePath?: string;
+    templateContent?: string;
+    vars?: Record<string, string | number | boolean>;
+    overwrite?: boolean;
+  }
+) {
+  let rawTemplate = opts.templateContent;
+  if (!rawTemplate) {
+    if (!opts.templatePath) {
+      throw new Error("Either templatePath or templateContent is required");
+    }
+    const safeTemplate = normalizeSafeVaultPath(opts.templatePath);
+    const tplFile = app.vault.getAbstractFileByPath(safeTemplate);
+    if (!(tplFile instanceof TFile)) {
+      throw new Error(`Template note not found: ${safeTemplate}`);
+    }
+    rawTemplate = await app.vault.read(tplFile);
+  }
+
+  const rendered = renderTemplateContent(rawTemplate, opts.vars ?? {});
+  const created = await createNote(app, opts.targetPath, rendered, opts.overwrite === true);
+  return { ...created, bytes: Buffer.byteLength(rendered, "utf8") };
+}
+
+export async function clipUrlToNote(
+  app: App,
+  opts: {
+    url: string;
+    path: string;
+    title?: string;
+    tags?: string[];
+    overwrite?: boolean;
+  }
+) {
+  const safeUrl = validateClipUrl(opts.url);
+  const resp = await requestUrl({ url: safeUrl, method: "GET" });
+  const extracted = htmlToMarkdownSimple(resp.text ?? "");
+  const noteTitle = (opts.title ?? extracted.title) || safeUrl;
+  const dateStr = new Date().toISOString().slice(0, 10);
+  const tagsYaml = Array.isArray(opts.tags) && opts.tags.length > 0
+    ? `[${opts.tags.map((t) => JSON.stringify(t)).join(", ")}]`
+    : "[clipped]";
+
+  const content = [
+    "---",
+    `title: ${JSON.stringify(noteTitle)}`,
+    `date: ${dateStr}`,
+    `source_url: ${JSON.stringify(safeUrl)}`,
+    "source_app: obsidian-agent-manager",
+    `tags: ${tagsYaml}`,
+    "---",
+    "",
+    `# ${noteTitle}`,
+    "",
+    extracted.markdown,
+    "",
+  ].join("\n");
+
+  const res = await createNote(app, opts.path, content, opts.overwrite === true);
+  return {
+    ...res,
+    title: noteTitle,
+    sourceUrl: safeUrl,
+    characters: extracted.markdown.length,
+  };
 }

@@ -2,6 +2,8 @@ import { App } from "obsidian";
 import { getWorkspaceSnapshot } from "./context";
 import { applyEdit, createNote, openNoteAtLine, readNoteSlice } from "./editor";
 import {
+  applyNoteTemplate,
+  clipUrlToNote,
   manageBase,
   manageCanvas,
   manageProperties,
@@ -217,6 +219,36 @@ const MCP_TOOLS = [
     },
   },
   {
+    name: "obsidian_apply_template",
+    description: "Render a vault Markdown template (substituting {{date}}, {{time}}, and custom {{var}} keys) into a new or overwritten note.",
+    inputSchema: {
+      type: "object",
+      required: ["targetPath"],
+      properties: {
+        targetPath: { type: "string" },
+        templatePath: { type: "string" },
+        templateContent: { type: "string" },
+        vars: { type: "object" },
+        overwrite: { type: "boolean" },
+      },
+    },
+  },
+  {
+    name: "obsidian_clip_url",
+    description: "Fetch a public HTTP/HTTPS web page, convert HTML to clean Markdown with source frontmatter, and save it into the vault.",
+    inputSchema: {
+      type: "object",
+      required: ["url", "path"],
+      properties: {
+        url: { type: "string" },
+        path: { type: "string" },
+        title: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+        overwrite: { type: "boolean" },
+      },
+    },
+  },
+  {
     name: "obsidian_search_vault",
     description: "Search vault notes by metadata (path, tags, headings) or full text content.",
     inputSchema: {
@@ -378,6 +410,24 @@ export async function handleMcpRequest(app: App, inbox: PinnedInbox, rpc: Record
             path: args.path as string | undefined,
             properties: args.properties as Record<string, unknown> | undefined,
             keys: args.keys as string[] | undefined,
+          });
+          break;
+        case "obsidian_apply_template":
+          data = await applyNoteTemplate(app, {
+            targetPath: String(args.targetPath ?? ""),
+            templatePath: args.templatePath as string | undefined,
+            templateContent: args.templateContent as string | undefined,
+            vars: args.vars as Record<string, string | number | boolean> | undefined,
+            overwrite: args.overwrite === true,
+          });
+          break;
+        case "obsidian_clip_url":
+          data = await clipUrlToNote(app, {
+            url: String(args.url ?? ""),
+            path: String(args.path ?? ""),
+            title: args.title as string | undefined,
+            tags: args.tags as string[] | undefined,
+            overwrite: args.overwrite === true,
           });
           break;
         case "obsidian_search_vault":

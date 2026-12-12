@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   ensureExtensionPath,
   extractTasksFromMarkdown,
+  htmlToMarkdownSimple,
   normalizeCanvasJson,
+  renderTemplateContent,
   toggleTaskLineContent,
+  validateClipUrl,
 } from "../formats";
 
 describe("standalone format helpers", () => {
@@ -62,5 +65,26 @@ describe("standalone format helpers", () => {
       done: true,
     });
     expect(() => toggleTaskLineContent("Plain paragraph")).toThrow();
+  });
+
+  it("renders template variables and converts HTML to Markdown safely", () => {
+    const out = renderTemplateContent(
+      "# {{title}}\nDate: {{date}}\nTopic: {{subject}}",
+      { title: "KVL", subject: "EE" },
+      new Date("2026-12-12T10:30:00Z")
+    );
+    expect(out).toBe("# KVL\nDate: 2026-12-12\nTopic: EE");
+
+    const clipped = htmlToMarkdownSimple(
+      "<html><head><title>Ohm &amp; Law</title><script>bad()</script></head><body><h1>Intro</h1><p>Read <a href='https://example.com'>guide</a>.</p><ul><li>Item 1</li></ul></body></html>"
+    );
+    expect(clipped.title).toBe("Ohm & Law");
+    expect(clipped.markdown).toContain("# Intro");
+    expect(clipped.markdown).toContain("[guide](https://example.com)");
+    expect(clipped.markdown).not.toContain("bad()");
+
+    expect(validateClipUrl("https://example.com/docs")).toBe("https://example.com/docs");
+    expect(() => validateClipUrl("http://127.0.0.1:8000")).toThrow();
+    expect(() => validateClipUrl("file:///C:/secret.txt")).toThrow();
   });
 });

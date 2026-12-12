@@ -157,3 +157,102 @@ export function toggleTaskLineContent(
     done: resolved !== " ",
   };
 }
+
+export function renderTemplateContent(
+  templateText: string,
+  vars: Record<string, string | number | boolean> = {},
+  now = new Date()
+): string {
+  const iso = now.toISOString();
+  const builtIn: Record<string, string> = {
+    date: iso.slice(0, 10),
+    time: iso.slice(11, 16),
+  };
+  return templateText.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (full, key: string) => {
+    if (Object.prototype.hasOwnProperty.call(vars, key)) {
+      return String(vars[key]);
+    }
+    if (Object.prototype.hasOwnProperty.call(builtIn, key)) {
+      return builtIn[key];
+    }
+    return full;
+  });
+}
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, num: string) => String.fromCharCode(Number(num)));
+}
+
+export function htmlToMarkdownSimple(html: string): { title: string; markdown: string } {
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+  const title = titleMatch ? decodeHtmlEntities(titleMatch[1].replace(/\s+/g, " ").trim()) : "";
+
+  const bodyMatch = /<body[^>]*>([\s\S]*?)<\/body>/i.exec(html);
+  let text = bodyMatch ? bodyMatch[1] : html;
+
+  text = text
+    .replace(/<(script|style|noscript|svg|nav|footer|aside)[^>]*>[\s\S]*?<\/\1>/gi, "\n")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<pre[^>]*>\s*<code[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi, (_, code: string) => {
+      const clean = decodeHtmlEntities(code.replace(/<[^>]+>/g, "")).trim();
+      return `\n\`\`\`\n${clean}\n\`\`\`\n`;
+    })
+    .replace(/<h([1-6])[^>]*>([\s\S]*?)<\/h\1>/gi, (_, lvl: string, inner: string) => {
+      const headingText = decodeHtmlEntities(inner.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim());
+      return headingText ? `\n${"#".repeat(Number(lvl))} ${headingText}\n` : "\n";
+    })
+    .replace(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, href: string, label: string) => {
+      const cleanLabel = decodeHtmlEntities(label.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim());
+      return cleanLabel ? `[${cleanLabel}](${href})` : href;
+    })
+    .replace(/<(strong|b)[^>]*>([\s\S]*?)<\/\1>/gi, (_, __, inner: string) => `**${inner.replace(/<[^>]+>/g, "").trim()}**`)
+    .replace(/<(em|i)[^>]*>([\s\S]*?)<\/\1>/gi, (_, __, inner: string) => `*${inner.replace(/<[^>]+>/g, "").trim()}*`)
+    .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, (_, inner: string) => `\`${inner.replace(/<[^>]+>/g, "").trim()}\``)
+    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_, inner: string) => `\n- ${inner.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim()}`)
+    .replace(/<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi, (_, inner: string) => {
+      const q = decodeHtmlEntities(inner.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim());
+      return q ? `\n> ${q}\n` : "\n";
+    })
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|section|article|tr)>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "");
+
+  const markdown = decodeHtmlEntities(text)
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return { title, markdown };
+}
+
+export function validateClipUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid URL: ${rawUrl}`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Unsupported URL protocol: ${parsed.protocol}`);
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "::1" ||
+    host === "[::1]" ||
+    host.startsWith("10.") ||
+    host.startsWith("192.168.") ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+  ) {
+    throw new Error(`Refusing to clip private/loopback host: ${host}`);
+  }
+  return parsed.toString();
+}
