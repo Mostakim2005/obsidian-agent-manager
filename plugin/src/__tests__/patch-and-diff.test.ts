@@ -111,7 +111,7 @@ describe("diff utilities, patchVaultNote, manageBase, and DiffConfirmModal", () 
   it("patches heading and ^block-id targets with append/prepend/replace and undo-safe editor writes", async () => {
     const { app, editor, store } = createMockHarness(
       {
-        "Notes/Active.md": "## Log\nEntry 1\n\nSummary line ^sum-1\n\n## End\nDone",
+        "Notes/Active.md": "## Log\nEntry 1\n\n## Summary\nSummary line ^sum-1\n\n## End\nDone",
         "Notes/Bg.md": "Background item ^bg-1",
       },
       "Notes/Active.md"
